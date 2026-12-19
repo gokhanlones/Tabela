@@ -1,0 +1,57 @@
+// Oyunların hazır ayarları. Kural motoru yok: yönetici her elin sayısını yazar,
+// uygulama sadece toplar. Hazır ayarlar başlangıç puanını, kimin kazandığını
+// ve isteğe bağlı bitiş uyarısını doldurur; yönetici hepsini değiştirebilir.
+
+export const OYUNLAR = [
+  { id: "okey", ad: "Okey (düşmeli)", startScore: 20, kazanan: "yuksek", hedefPuan: null, sifir: true, elSayisi: null, esli: false, aciklama: "20'den düşülür, 0'a düşen kaybeder" },
+  { id: "okey101", ad: "Okey 101", startScore: 0, kazanan: "dusuk", hedefPuan: null, elSayisi: 9, esli: false, aciklama: "Ceza puanları toplanır, en düşük kazanır" },
+  { id: "51", ad: "51", startScore: 0, kazanan: "dusuk", hedefPuan: null, elSayisi: 9, esli: false, aciklama: "En düşük puan kazanır" },
+  { id: "batak", ad: "Batak", startScore: 0, kazanan: "yuksek", hedefPuan: null, elSayisi: 13, esli: false, aciklama: "Alınan el toplanır, batınca eksi yazılır" },
+  { id: "pisti", ad: "Pişti", startScore: 0, kazanan: "yuksek", hedefPuan: 151, elSayisi: null, esli: false, aciklama: "Hedef puana ilk ulaşan kazanır" },
+  { id: "tavla", ad: "Tavla", startScore: 0, kazanan: "yuksek", hedefPuan: 5, elSayisi: null, esli: false, aciklama: "Kazanılan oyunlar toplanır" },
+  { id: "serbest", ad: "Serbest", startScore: 0, kazanan: "yuksek", hedefPuan: null, elSayisi: null, esli: false, aciklama: "Her şeyi sen belirle" },
+];
+
+export function oyunBul(id) {
+  return OYUNLAR.find((o) => o.id === id) || OYUNLAR[OYUNLAR.length - 1];
+}
+
+// Skor tutulan birimler: tekli oyunda oyuncular, eşli oyunda takımlar.
+export function birimler(table, players) {
+  const s = table.settings || {};
+  const sirali = [...players].sort((a, b) => (a.seat ?? 99) - (b.seat ?? 99));
+  if (s.esli) {
+    const takimlar = [1, 2].map((t) => ({
+      id: "t" + t,
+      ad: sirali.filter((p) => p.team === t).map((p) => p.name.split(" ")[0]).join(" & ") || "Takım " + t,
+      uyeler: sirali.filter((p) => p.team === t),
+    }));
+    return takimlar;
+  }
+  return sirali.map((p) => ({ id: p.id, ad: p.name, uyeler: [p] }));
+}
+
+// Toplamlar her zaman ellerden hesaplanır (geri alınan el toplamı bozamaz).
+export function toplamlar(table, units, hands) {
+  const start = Number(table.settings?.startScore) || 0;
+  const t = {};
+  for (const u of units) t[u.id] = start;
+  for (const h of hands) {
+    for (const u of units) t[u.id] += Number(h.scores?.[u.id]) || 0;
+  }
+  return t;
+}
+
+export function siralama(table, units, totals) {
+  const yuksek = (table.settings?.kazanan || "yuksek") === "yuksek";
+  return [...units].sort((a, b) => (yuksek ? totals[b.id] - totals[a.id] : totals[a.id] - totals[b.id]));
+}
+
+// Hedefe ya da el sayısına gelindi mi? Uygulama sadece sorar, oyunu yönetici bitirir.
+export function bitisUyarisi(table, units, hands, totals) {
+  const s = table.settings || {};
+  if (s.elSayisi && hands.length >= Number(s.elSayisi)) return `${s.elSayisi} el oynandı.`;
+  if (s.sifir && units.some((u) => totals[u.id] <= 0)) return "Bir oyuncu 0'a düştü.";
+  if (s.hedefPuan && units.some((u) => totals[u.id] >= Number(s.hedefPuan))) return `Hedef puana (${s.hedefPuan}) ulaşıldı.`;
+  return null;
+}
