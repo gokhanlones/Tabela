@@ -1,0 +1,70 @@
+rules_version = '2';
+// Tabela güvenlik kuralları. Firebase konsolu > Firestore Database > Kurallar sekmesine yapıştırıp Yayınla.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function girisli() { return request.auth != null; }
+    function masa(tid) { return get(/databases/$(db)/documents/tables/$(tid)).data; }
+    function katilmaAnahtari(tid) { return get(/databases/$(db)/documents/tables/$(tid)/private/join).data; }
+
+    match /users/{uid} {
+      allow read: if girisli();
+      allow write: if girisli() && request.auth.uid == uid;
+    }
+
+    match /tables/{tid} {
+      allow read: if true; // izleyici girişsiz bakabilir
+      allow create: if girisli()
+        && request.resource.data.adminUid == request.auth.uid
+        && request.resource.data.status == 'lobby';
+      allow update: if yonetici() || katilma() || devralma();
+      allow delete: if false;
+
+      function yonetici() { return girisli() && request.auth.uid == resource.data.adminUid; }
+
+      // oyuncu yalnızca kendini ekler; aynı anda players kaydını da oluşturmuş olmalı
+      function katilma() {
+        return girisli() && resource.data.status == 'lobby'
+          && !(request.auth.uid in resource.data.playerUids)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playerUids'])
+          && request.resource.data.playerUids == resource.data.playerUids.concat([request.auth.uid])
+          && existsAfter(/databases/$(db)/documents/tables/$(tid)/players/$(request.auth.uid));
+      }
+
+      // yönetici 2 dakika görünmezse masadaki bir oyuncu yöneticiliği alabilir
+      function devralma() {
+        return girisli() && resource.data.status == 'active'
+          && request.auth.uid in resource.data.playerUids
+          && request.time > resource.data.adminSeenAt + duration.value(2, 'm')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adminUid', 'adminName', 'adminSeenAt'])
+          && request.resource.data.adminUid == request.auth.uid;
+      }
+
+      match /players/{pid} {
+        allow read: if true;
+        // yönetici kendini ve misafirleri ekleyebilir;
+        // oyuncu kendini, QR'daki anahtar doğru ve süresi dolmamışsa ekler
+        allow create: if girisli() && (
+          request.auth.uid == masa(tid).adminUid
+          || (request.auth.uid == pid
+              && masa(tid).status == 'lobby'
+              && request.resource.data.guest == false
+              && (request.resource.data.joinKey == katilmaAnahtari(tid).key
+                  || request.resource.data.joinKey == katilmaAnahtari(tid).prevKey)
+              && request.time < katilmaAnahtari(tid).expiresAt)
+        );
+        allow update: if girisli() && request.auth.uid == masa(tid).adminUid;
+        allow delete: if girisli() && request.auth.uid == masa(tid).adminUid && masa(tid).status == 'lobby';
+      }
+
+      match /hands/{hid} {
+        allow read: if true;
+        allow write: if girisli() && request.auth.uid == masa(tid).adminUid
+                     && masa(tid).status == 'active';
+      }
+
+      match /private/{doc} {
+        allow read, write: if girisli() && request.auth.uid == masa(tid).adminUid;
+      }
+    }
+  }
+}

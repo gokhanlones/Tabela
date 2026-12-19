@@ -1,0 +1,14 @@
+{
+  "name": "Tabela",
+  "short_name": "Tabela",
+  "description": "Oyun puan tabelası: bir kişi yazar, masadaki herkes canlı izler.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f5132",
+  "theme_color": "#0f5132",
+  "lang": "tr",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

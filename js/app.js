@@ -1,0 +1,816 @@
+import {
+  auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
+  doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
+  onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
+} from "./fb.js";
+import { OYUNLAR, oyunBul, birimler, toplamlar, siralama, bitisUyarisi } from "./games.js";
+import { resimUret, paylas } from "./share.js";
+
+const $app = document.getElementById("app");
+const $modal = document.getElementById("modal");
+let kullanici = null;
+let oturumHazir = false;
+let temizlik = [];           // ekrandan çıkınca kapatılacak dinleyiciler ve zamanlayıcılar
+let kurulumOlayi = null;     // "Ana ekrana ekle" için
+
+const QR_YENILEME_MS = 30_000;
+const QR_GECERLILIK_MS = 90_000;
+const YONETICI_NABZI_MS = 45_000;
+const DEVRALMA_MS = 2 * 60_000;
+
+// ---------- yardımcılar ----------
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const rastgele = (n = 20) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
+const ms = (t) => (t?.toMillis ? t.toMillis() : 0);
+const tarihYaz = (t) => (t?.toDate ? t.toDate().toLocaleDateString("tr-TR", { day: "numeric", month: "long" }) : "");
+const git = (h) => { if (location.hash === h) yonlendir(); else location.hash = h; };
+const siteAdi = () => (location.host + location.pathname).replace(/\/(index\.html)?$/, "");
+
+function temizle() {
+  temizlik.forEach((f) => { try { f(); } catch {} });
+  temizlik = [];
+}
+
+function ekran(html) { $app.innerHTML = html; window.scrollTo(0, 0); }
+
+function bildirim(metin) {
+  const el = document.createElement("div");
+  el.className = "bildirim";
+  el.textContent = metin;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+function hataYaz(e) {
+  console.error(e);
+  if (e?.code === "permission-denied") return "Bu işlem için izin yok.";
+  if (e?.code === "unavailable") return "İnternet bağlantısı yok gibi görünüyor.";
+  return "Bir şeyler ters gitti. Tekrar dener misin?";
+}
+
+function modalAc(html, bagla) {
+  $modal.innerHTML = `<div class="modal-kutu">${html}</div>`;
+  $modal.hidden = false;
+  $modal.onclick = (e) => { if (e.target === $modal) modalKapat(); };
+  bagla?.($modal);
+}
+function modalKapat() { $modal.hidden = true; $modal.innerHTML = ""; }
+
+function avatar(foto, ad, cls = "") {
+  const harf = esc((ad || "?").trim().slice(0, 1).toLocaleUpperCase("tr"));
+  // Fotoğraf yüklenemezse altındaki baş harf görünür
+  return `<span class="avatar harf ${cls}">${harf}${foto ? `<img src="${esc(foto)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}</span>`;
+}
+
+function girisButonu(metin = "Google ile giriş yap") {
+  return `<button class="btn google" data-giris>${googleIkon} ${esc(metin)}</button>`;
+}
+const googleIkon = `<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>`;
+
+function girisBagla(kok = $app) {
+  kok.querySelectorAll("[data-giris]").forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await googleIleGiris(); } catch (e) { bildirim(hataYaz(e)); }
+    b.disabled = false;
+  }));
+}
+
+// Instagram / Facebook gibi uygulama içi tarayıcılarda Google girişi çalışmaz.
+function uygulamaIciTarayici() {
+  return /Instagram|FBAN|FBAV|FB_IAB|musical_ly|TikTok|Snapchat/i.test(navigator.userAgent);
+}
+
+function uygulamaIciUyari() {
+  const android = /Android/i.test(navigator.userAgent);
+  const hedef = location.href.replace(/^https?:\/\//, "");
+  const link = android ? `intent://${hedef}#Intent;scheme=https;package=com.android.chrome;end` : location.href;
+  ekran(`
+    <section class="kart orta">
+      <h1>Chrome'da aç</h1>
+      <p>Bu sayfa bir uygulamanın kendi tarayıcısında açıldı. Google ile giriş burada çalışmıyor.</p>
+      <p>QR'ı telefonun kamerasıyla okutursan sayfa doğrudan Chrome'da açılır.</p>
+      <a class="btn ana" href="${esc(link)}">Chrome'da aç</a>
+    </section>`);
+}
+
+// ---------- yönlendirme ----------
+function yonlendir() {
+  temizle();
+  modalKapat();
+  if (ayarEksik) return ayarEksikEkrani();
+  if (uygulamaIciTarayici()) return uygulamaIciUyari();
+  if (!oturumHazir) return ekran(`<div class="yukleniyor">Yükleniyor…</div>`);
+
+  const parca = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const [yol, a, b] = parca;
+  if (yol === "yeni") return yeniEkrani();
+  if (yol === "m" && a) return masaEkrani(a);
+  if (yol === "k" && a && b) return katilEkrani(a, b);
+  if (yol === "gecmis") return gecmisEkrani();
+  return anaEkran();
+}
+
+function ayarEksikEkrani() {
+  ekran(`
+    <section class="kart orta">
+      <h1>Tabela</h1>
+      <p>Firebase ayarı henüz eklenmedi. <code>js/firebase-config.js</code> dosyasına Firebase web ayarlarını yapıştırınca uygulama çalışır.</p>
+    </section>`);
+}
+
+// ---------- 1. Ana sayfa ----------
+async function anaEkran() {
+  if (!kullanici) {
+    ekran(`
+      <header class="ust"><span class="logo">TABELA</span></header>
+      <section class="kart orta">
+        <h1>Kağıt tabela yerine telefon</h1>
+        <p>Okey, 101, batak, pişti, tavla… Puanı bir kişi yazar, masadaki herkes kendi telefonundan canlı izler. Oyun bitince sonucu tek resimle paylaşırsın.</p>
+        ${girisButonu()}
+        <p class="kucuk">Masaya katılmak için tabelayı açanın ekranındaki QR'ı telefonunun kamerasıyla okut.</p>
+      </section>
+      <div class="banner-yeri" data-reklam="ana"></div>`);
+    girisBagla();
+    return;
+  }
+  ekran(`
+    <header class="ust">
+      <span class="logo">TABELA</span>
+      <button class="kisi" data-menu>${avatar(kullanici.photoURL, kullanici.displayName, "kucuk")}</button>
+    </header>
+    <section class="kart">
+      <p class="selam">Merhaba ${esc((kullanici.displayName || "").split(" ")[0])}</p>
+      <button class="btn ana buyuk" data-yeni>+ Tabela aç</button>
+      <p class="kucuk">Katılmak için yöneticinin ekranındaki QR'ı telefonunun kamerasıyla okut.</p>
+    </section>
+    <section class="kart">
+      <div class="baslik-satir"><h2>Son maçlar</h2><a href="#/gecmis">Tümü</a></div>
+      <div id="son-maclar" class="kucuk">Yükleniyor…</div>
+    </section>
+    ${kurulumOlayi ? `<button class="btn ince" data-kur>Ana ekrana ekle</button>` : ""}
+    <div class="banner-yeri" data-reklam="ana"></div>`);
+  $app.querySelector("[data-yeni]").onclick = () => git("#/yeni");
+  $app.querySelector("[data-menu]").onclick = () => modalAc(`
+      <p>${esc(kullanici.displayName)}</p>
+      <button class="btn" data-cikis>Çıkış yap</button>
+      <button class="btn ince" data-kapat>Kapat</button>`, (m) => {
+    m.querySelector("[data-cikis]").onclick = async () => { await cikis(); modalKapat(); };
+    m.querySelector("[data-kapat]").onclick = modalKapat;
+  });
+  $app.querySelector("[data-kur]")?.addEventListener("click", kurulumGoster);
+  try {
+    const maclar = await benimMaclarim();
+    const $son = document.getElementById("son-maclar");
+    if (!$son) return;
+    $son.innerHTML = maclar.length ? maclar.slice(0, 3).map(macSatiri).join("") : "Henüz bitmiş maç yok.";
+  } catch (e) {
+    const $son = document.getElementById("son-maclar");
+    if ($son) $son.textContent = hataYaz(e);
+  }
+}
+
+async function kurulumGoster() {
+  if (!kurulumOlayi) return;
+  kurulumOlayi.prompt();
+  await kurulumOlayi.userChoice.catch(() => {});
+  kurulumOlayi = null;
+}
+
+// ---------- 2. Oyun seç ----------
+function yeniEkrani() {
+  if (!kullanici) return git("#/");
+  ekran(`
+    <header class="ust"><a href="#/" class="geri">‹</a><span class="logo">Oyun seç</span></header>
+    <section class="oyunlar">
+      ${OYUNLAR.map((o) => `<button class="oyun-kart" data-oyun="${o.id}"><strong>${esc(o.ad)}</strong><span>${esc(o.aciklama)}</span></button>`).join("")}
+    </section>`);
+  $app.querySelectorAll("[data-oyun]").forEach((b) => b.onclick = () => ayarEkrani(b.dataset.oyun));
+}
+
+function ayarEkrani(oyunId) {
+  const o = oyunBul(oyunId);
+  ekran(`
+    <header class="ust"><a href="#/yeni" class="geri">‹</a><span class="logo">${esc(o.ad)}</span></header>
+    <form class="kart form" id="ayar">
+      <p class="kucuk">Hazır ayarlar sadece öneri. Sizin masada nasıl oynanıyorsa öyle düzelt.</p>
+      <label>Başlangıç puanı<input name="startScore" type="text" inputmode="numeric" value="${o.startScore}"></label>
+      <label>Kim kazanır
+        <select name="kazanan">
+          <option value="yuksek" ${o.kazanan === "yuksek" ? "selected" : ""}>En yüksek puan</option>
+          <option value="dusuk" ${o.kazanan === "dusuk" ? "selected" : ""}>En düşük puan</option>
+        </select></label>
+      <label>El sayısı (boş bırakılabilir)<input name="elSayisi" type="text" inputmode="numeric" value="${o.elSayisi ?? ""}"></label>
+      <label>Hedef puan (boş bırakılabilir)<input name="hedefPuan" type="text" inputmode="numeric" value="${o.hedefPuan ?? ""}"></label>
+      <label class="onay"><input name="sifir" type="checkbox" ${o.sifir ? "checked" : ""}> Biri 0'a düşünce uyar</label>
+      <label class="onay"><input name="esli" type="checkbox" ${o.esli ? "checked" : ""}> Eşli oynanıyor (2 takım)</label>
+      <label class="onay"><input name="benOynuyorum" type="checkbox" checked> Ben de oynuyorum</label>
+      <button class="btn ana buyuk" type="submit">Tabelayı aç</button>
+    </form>`);
+  const $f = document.getElementById("ayar");
+  $f.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData($f);
+    const sayi = (v) => (String(v).trim() === "" ? null : parseInt(v, 10));
+    const settings = {
+      startScore: sayi(fd.get("startScore")) ?? 0,
+      kazanan: fd.get("kazanan"),
+      elSayisi: sayi(fd.get("elSayisi")),
+      hedefPuan: sayi(fd.get("hedefPuan")),
+      sifir: !!fd.get("sifir"),
+      esli: !!fd.get("esli"),
+    };
+    const btn = $f.querySelector("button[type=submit]");
+    btn.disabled = true;
+    try {
+      const id = await masaOlustur(o, settings, !!fd.get("benOynuyorum"));
+      git("#/m/" + id);
+    } catch (err) { bildirim(hataYaz(err)); btn.disabled = false; }
+  };
+}
+
+async function masaOlustur(oyun, settings, benOynuyorum) {
+  const ref = doc(collection(db, "tables"));
+  await setDoc(ref, {
+    adminUid: kullanici.uid,
+    adminName: kullanici.displayName || "Yönetici",
+    gameType: oyun.id,
+    gameName: oyun.ad,
+    settings,
+    status: "lobby",
+    playerUids: benOynuyorum ? [kullanici.uid] : [],
+    adminSeenAt: serverTimestamp(),
+    createdAt: serverTimestamp(),
+    startedAt: null,
+    finishedAt: null,
+    venueId: null,   // kahvehane sürümü için ayrıldı
+    masaNo: null,
+  });
+  if (benOynuyorum) {
+    await setDoc(doc(db, "tables", ref.id, "players", kullanici.uid), {
+      name: kullanici.displayName || "Oyuncu", photo: kullanici.photoURL || "",
+      seat: 0, team: 1, guest: false, joinedAt: serverTimestamp(),
+    });
+  }
+  return ref.id;
+}
+
+// ---------- 3-8. Masa: bekleme odası, canlı tabela, rapor ----------
+function masaEkrani(tid) {
+  const durum = { table: null, players: [], hands: [], uyariGorulen: -1 };
+  ekran(`<div class="yukleniyor">Yükleniyor…</div>`);
+
+  const ciz = () => {
+    if (!durum.table) return;
+    const t = durum.table;
+    const yonetici = kullanici && kullanici.uid === t.adminUid;
+    if (t.status === "lobby") return yonetici ? lobiYonetici(tid, durum) : lobiOyuncu(tid, durum);
+    if (t.status === "active") return canliTabela(tid, durum, yonetici);
+    return rapor(tid, durum);
+  };
+
+  temizlik.push(onSnapshot(doc(db, "tables", tid), (s) => {
+    if (!s.exists()) return ekran(`<section class="kart orta"><p>Bu tabela bulunamadı.</p><a class="btn" href="#/">Ana sayfa</a></section>`);
+    const onceki = durum.table?.status;
+    durum.table = { id: s.id, ...s.data() };
+    if (onceki && onceki !== durum.table.status) modalKapat();
+    nabizAyarla(tid, durum);
+    ciz();
+  }, (e) => bildirim(hataYaz(e))));
+  temizlik.push(onSnapshot(collection(db, "tables", tid, "players"), (s) => {
+    durum.players = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    ciz();
+  }));
+  temizlik.push(onSnapshot(query(collection(db, "tables", tid, "hands"), orderBy("no")), (s) => {
+    durum.hands = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    ciz();
+  }));
+  // izleyen oyuncu, yönetici kayboldu mu diye ara ara baksın
+  const iv = setInterval(() => { if (durum.table?.status === "active" && kullanici?.uid !== durum.table.adminUid) ciz(); }, 15_000);
+  temizlik.push(() => clearInterval(iv));
+}
+
+// Yönetici ekranı açıkken "buradayım" sinyali; 2 dakika gelmezse oyuncular devralabilir.
+let nabizTid = null;
+function nabizAyarla(tid, durum) {
+  const t = durum.table;
+  const yonetici = kullanici && t.adminUid === kullanici.uid && t.status !== "finished";
+  if (yonetici && nabizTid !== tid) {
+    nabizTid = tid;
+    const at = () => {
+      const g = durum.table;
+      if (!g || g.status === "finished" || g.adminUid !== kullanici?.uid) return;
+      updateDoc(doc(db, "tables", tid), { adminSeenAt: serverTimestamp() }).catch(() => {});
+    };
+    at();
+    const iv = setInterval(at, YONETICI_NABZI_MS);
+    temizlik.push(() => { clearInterval(iv); nabizTid = null; });
+  }
+}
+
+function oyuncuListesi(durum, duzenlenebilir) {
+  const t = durum.table;
+  const sirali = [...durum.players].sort((a, b) => (a.seat ?? 0) - (b.seat ?? 0));
+  if (!sirali.length) return `<p class="kucuk">Henüz kimse katılmadı.</p>`;
+  return `<ul class="oyuncular">${sirali.map((p, i) => `
+    <li>
+      ${avatar(p.photo, p.name)}
+      <span class="ad">${esc(p.name)}${p.guest ? ' <em class="etiket">misafir</em>' : ""}${p.id === t.adminUid ? ' <em class="etiket">yönetici</em>' : ""}</span>
+      ${t.settings?.esli ? `<button class="takim t${p.team || 0}" ${duzenlenebilir ? `data-takim="${p.id}"` : "disabled"}>${p.team ? "Takım " + p.team : "Takım ?"}</button>` : ""}
+      ${duzenlenebilir ? `<span class="sira"><button data-yukari="${i}" ${i === 0 ? "disabled" : ""}>▲</button><button data-asagi="${i}" ${i === sirali.length - 1 ? "disabled" : ""}>▼</button></span>` : ""}
+    </li>`).join("")}</ul>`;
+}
+
+// 3. QR bekleme odası (yönetici)
+function lobiYonetici(tid, durum) {
+  const t = durum.table;
+  const ilk = !document.getElementById("qr");
+  if (ilk) {
+    ekran(`
+      <header class="ust"><a href="#/" class="geri">‹</a><span class="logo">${esc(t.gameName)}</span></header>
+      <section class="kart orta">
+        <div id="qr" class="qr"><div class="yukleniyor">QR hazırlanıyor…</div></div>
+        <p class="kucuk">Oyuncular bu QR'ı telefonlarının kamerasıyla okutsun. QR her 30 saniyede yenilenir, ekran görüntüsü kısa sürede geçersiz olur.</p>
+      </section>
+      <section class="kart">
+        <h2>Masadakiler</h2>
+        <div id="oyuncular"></div>
+        <form id="misafir" class="satir">
+          <input name="ad" placeholder="Telefonu olmayan oyuncu adı" maxlength="30">
+          <button class="btn" type="submit">Ekle</button>
+        </form>
+        <p class="kucuk">Misafir eklenen maç istatistiklere sayılmaz.</p>
+      </section>
+      <button class="btn ana buyuk" data-baslat>Başlat</button>
+      <button class="btn ince tehlike" data-iptal>Tabelayı kapat</button>`);
+    qrDongusu(tid, durum);
+    document.getElementById("misafir").onsubmit = async (e) => {
+      e.preventDefault();
+      const ad = new FormData(e.target).get("ad").trim();
+      if (!ad) return;
+      e.target.reset();
+      try {
+        await setDoc(doc(db, "tables", tid, "players", "g_" + rastgele(10)), {
+          name: ad, photo: "", seat: Date.now(), team: 0, guest: true, joinedAt: serverTimestamp(),
+        });
+      } catch (err) { bildirim(hataYaz(err)); }
+    };
+    $app.querySelector("[data-baslat]").onclick = () => baslat(tid, durum);
+    $app.querySelector("[data-iptal]").onclick = () => {
+      if (!confirm("Tabela kapatılsın mı? Oyun kaydedilmez.")) return;
+      updateDoc(doc(db, "tables", tid), { status: "finished", iptal: true, finishedAt: serverTimestamp() })
+        .then(() => git("#/")).catch((e) => bildirim(hataYaz(e)));
+    };
+  }
+  const $o = document.getElementById("oyuncular");
+  $o.innerHTML = oyuncuListesi(durum, true);
+  const sirali = [...durum.players].sort((a, b) => (a.seat ?? 0) - (b.seat ?? 0));
+  const yerDegistir = async (i, j) => {
+    const yeni = [...sirali];
+    [yeni[i], yeni[j]] = [yeni[j], yeni[i]];
+    const batch = writeBatch(db);
+    yeni.forEach((p, k) => { if (p.seat !== k) batch.update(doc(db, "tables", tid, "players", p.id), { seat: k }); });
+    await batch.commit().catch((e) => bildirim(hataYaz(e)));
+  };
+  $o.querySelectorAll("[data-yukari]").forEach((b) => b.onclick = () => yerDegistir(+b.dataset.yukari, +b.dataset.yukari - 1));
+  $o.querySelectorAll("[data-asagi]").forEach((b) => b.onclick = () => yerDegistir(+b.dataset.asagi, +b.dataset.asagi + 1));
+  $o.querySelectorAll("[data-takim]").forEach((b) => b.onclick = () => {
+    const p = durum.players.find((x) => x.id === b.dataset.takim);
+    updateDoc(doc(db, "tables", tid, "players", p.id), { team: p.team === 1 ? 2 : 1 }).catch((e) => bildirim(hataYaz(e)));
+  });
+}
+
+function qrDongusu(tid, durum) {
+  let onceki = null;
+  let dur = false;
+  const yenile = async () => {
+    // Oyun başlayınca ya da yöneticilik devredilince QR yenilemesi durur
+    if (durum.table?.status !== "lobby" || durum.table?.adminUid !== kullanici?.uid) { dur = true; clearInterval(iv); return; }
+    const key = rastgele(12);
+    try {
+      await setDoc(doc(db, "tables", tid, "private", "join"), {
+        key, prevKey: onceki, expiresAt: Timestamp.fromMillis(Date.now() + QR_GECERLILIK_MS),
+      });
+    } catch (e) { bildirim(hataYaz(e)); return; }
+    if (dur) return;
+    onceki = key;
+    const url = `${location.origin}${location.pathname}#/k/${tid}/${key}`;
+    const qr = window.qrcode(0, "M");
+    qr.addData(url);
+    qr.make();
+    const $qr = document.getElementById("qr");
+    if ($qr) $qr.innerHTML = qr.createSvgTag({ cellSize: 8, margin: 16, scalable: true, alt: "Masaya katılma QR kodu" });
+  };
+  const iv = setInterval(yenile, QR_YENILEME_MS);
+  yenile();
+  temizlik.push(() => { dur = true; clearInterval(iv); });
+}
+
+async function baslat(tid, durum) {
+  const t = durum.table;
+  const sirali = [...durum.players].sort((a, b) => (a.seat ?? 0) - (b.seat ?? 0));
+  if (sirali.length < 2) return bildirim("Başlatmak için en az 2 oyuncu gerekiyor.");
+  const batch = writeBatch(db);
+  if (t.settings?.esli) {
+    // takımı seçilmemiş oyuncuları sıraya göre dönüşümlü dağıt
+    let sayac = 0;
+    sirali.forEach((p) => {
+      if (p.team !== 1 && p.team !== 2) {
+        batch.update(doc(db, "tables", tid, "players", p.id), { team: (sayac % 2) + 1 });
+        p.team = (sayac % 2) + 1;
+      }
+      sayac++;
+    });
+    if (!sirali.some((p) => p.team === 1) || !sirali.some((p) => p.team === 2)) return bildirim("Her takımda en az bir oyuncu olmalı.");
+  }
+  batch.update(doc(db, "tables", tid), { status: "active", startedAt: serverTimestamp() });
+  await batch.commit().catch((e) => bildirim(hataYaz(e)));
+}
+
+// Bekleme odası (oyuncu)
+function lobiOyuncu(tid, durum) {
+  const t = durum.table;
+  ekran(`
+    <header class="ust"><a href="#/" class="geri">‹</a><span class="logo">${esc(t.gameName)}</span></header>
+    <section class="kart orta">
+      <p>${esc(t.adminName || "Yönetici")} oyunu başlatınca tabela burada açılacak.</p>
+      <div class="bekle"></div>
+    </section>
+    <section class="kart"><h2>Masadakiler</h2>${oyuncuListesi(durum, false)}</section>`);
+}
+
+// 5 ve 7. Canlı tabela (yönetici yazar, diğerleri izler)
+function canliTabela(tid, durum, yonetici) {
+  const t = durum.table;
+  const units = birimler(t, durum.players);
+  const totals = toplamlar(t, units, durum.hands);
+  const sira = siralama(t, units, totals);
+  const lider = sira[0]?.id;
+  const uyari = bitisUyarisi(t, units, durum.hands, totals);
+  const benOyuncuyum = kullanici && (t.playerUids || []).includes(kullanici.uid);
+  const yoneticiKayip = !yonetici && benOyuncuyum && Date.now() - ms(t.adminSeenAt) > DEVRALMA_MS && ms(t.adminSeenAt) > 0;
+
+  ekran(`
+    <header class="ust">
+      <a href="#/" class="geri">‹</a><span class="logo">${esc(t.gameName)}</span>
+      ${yonetici ? `<button class="menu" data-menu aria-label="Menü">⋮</button>` : `<span class="canli">● canlı</span>`}
+    </header>
+    ${yoneticiKayip ? `<section class="kart uyari">Yönetici 2 dakikadır görünmüyor. <button class="btn" data-devral>Yöneticiliği al</button></section>` : ""}
+    <section class="tabela-kap">
+      <table class="tabela">
+        <thead><tr><th>El</th>${units.map((u) => `<th class="${u.id === lider ? "lider" : ""}">${esc(u.ad.split(" ")[0])}</th>`).join("")}</tr></thead>
+        <tbody>
+          ${durum.hands.map((h, i) => `<tr ${yonetici ? `data-el="${h.id}"` : ""}><td>${i + 1}</td>${units.map((u) => {
+            const v = Number(h.scores?.[u.id]) || 0;
+            return `<td class="${v < 0 ? "eksi" : ""}">${v}</td>`;
+          }).join("")}</tr>`).join("") || `<tr><td colspan="${units.length + 1}" class="kucuk">Henüz el girilmedi.</td></tr>`}
+        </tbody>
+        <tfoot><tr><th>Top.</th>${units.map((u) => `<th class="${u.id === lider ? "lider" : ""}">${totals[u.id]}</th>`).join("")}</tr></tfoot>
+      </table>
+    </section>
+    ${uyari ? `<section class="kart uyari">${esc(uyari)}${yonetici ? ` Oyun bitti mi? <button class="btn" data-bitir2>Oyunu bitir</button>` : ""}</section>` : ""}
+    ${yonetici ? `
+      <div class="alt-cubuk">
+        <button class="btn" data-geri ${durum.hands.length ? "" : "disabled"}>Son eli geri al</button>
+        <button class="btn ana" data-el-ekle>+ El ekle</button>
+      </div>
+      <p class="kucuk orta">Eski bir eli düzeltmek için satırına dokun.</p>` : `<div class="banner-yeri" data-reklam="canli"></div>`}`);
+
+  if (!yonetici) {
+    $app.querySelector("[data-devral]")?.addEventListener("click", () => {
+      updateDoc(doc(db, "tables", tid), { adminUid: kullanici.uid, adminName: kullanici.displayName || "Oyuncu", adminSeenAt: serverTimestamp() })
+        .then(() => bildirim("Yönetici artık sensin.")).catch((e) => bildirim(hataYaz(e)));
+    });
+    return;
+  }
+  $app.querySelector("[data-el-ekle]").onclick = () => elGirisi(tid, durum, units, null);
+  $app.querySelectorAll("[data-el]").forEach((r) => r.onclick = () => elGirisi(tid, durum, units, durum.hands.find((h) => h.id === r.dataset.el)));
+  $app.querySelector("[data-geri]").onclick = () => {
+    const son = durum.hands[durum.hands.length - 1];
+    if (son && confirm(`${durum.hands.length}. el silinsin mi?`)) deleteDoc(doc(db, "tables", tid, "hands", son.id)).catch((e) => bildirim(hataYaz(e)));
+  };
+  $app.querySelector("[data-bitir2]")?.addEventListener("click", () => oyunuBitir(tid, durum));
+  $app.querySelector("[data-menu]").onclick = () => modalAc(`
+      <button class="btn" data-devret>Yöneticiyi değiştir</button>
+      <button class="btn ana" data-bitir>Oyunu bitir</button>
+      <button class="btn ince" data-kapat>Kapat</button>`, (m) => {
+    m.querySelector("[data-bitir]").onclick = () => { modalKapat(); oyunuBitir(tid, durum); };
+    m.querySelector("[data-devret]").onclick = () => yoneticiDevret(tid, durum);
+    m.querySelector("[data-kapat]").onclick = modalKapat;
+  });
+}
+
+// 6. El girişi
+function elGirisi(tid, durum, units, el) {
+  modalAc(`
+    <h2>${el ? `${durum.hands.indexOf(el) + 1}. eli düzelt` : `${durum.hands.length + 1}. el`}</h2>
+    <form id="el-form" class="el-form">
+      ${units.map((u) => `
+        <label class="el-satir">
+          <span>${esc(u.ad)}</span>
+          <button type="button" class="isaret" data-isaret="${u.id}" aria-label="Eksi/artı">±</button>
+          <input name="${esc(u.id)}" type="text" inputmode="numeric" autocomplete="off" placeholder="0" value="${el ? (el.scores?.[u.id] ?? "") : ""}">
+        </label>`).join("")}
+      <p class="kucuk">Boş bırakılan 0 sayılır. Düşmeli oyunda eksi sayı gir.</p>
+      <div class="satir">
+        ${el ? `<button type="button" class="btn tehlike" data-sil>Eli sil</button>` : `<button type="button" class="btn ince" data-vazgec>Vazgeç</button>`}
+        <button type="submit" class="btn ana">Kaydet</button>
+      </div>
+    </form>`, (m) => {
+    const $f = m.querySelector("#el-form");
+    m.querySelector("input")?.focus();
+    m.querySelectorAll("[data-isaret]").forEach((b) => b.onclick = () => {
+      const inp = $f.elements[b.dataset.isaret];
+      const v = inp.value.trim();
+      inp.value = v.startsWith("-") ? v.slice(1) : "-" + v;
+      inp.focus();
+    });
+    m.querySelector("[data-vazgec]")?.addEventListener("click", modalKapat);
+    m.querySelector("[data-sil]")?.addEventListener("click", () => {
+      if (!confirm("Bu el silinsin mi?")) return;
+      deleteDoc(doc(db, "tables", tid, "hands", el.id)).then(modalKapat).catch((e) => bildirim(hataYaz(e)));
+    });
+    $f.onsubmit = async (e) => {
+      e.preventDefault();
+      const scores = {};
+      for (const u of units) {
+        const ham = String($f.elements[u.id].value).trim().replace(",", ".");
+        if (ham === "" || ham === "-") { scores[u.id] = 0; continue; }
+        const n = Number(ham);
+        if (!Number.isFinite(n)) return bildirim(`${u.ad} için geçerli bir sayı yaz.`);
+        scores[u.id] = n;
+      }
+      const btn = $f.querySelector("[type=submit]");
+      btn.disabled = true;
+      try {
+        if (el) {
+          await updateDoc(doc(db, "tables", tid, "hands", el.id), { scores, by: kullanici.uid, at: serverTimestamp() });
+        } else {
+          const no = durum.hands.reduce((m, h) => Math.max(m, h.no || 0), 0) + 1;
+          await addDoc(collection(db, "tables", tid, "hands"), { no, scores, by: kullanici.uid, at: serverTimestamp() });
+        }
+        modalKapat();
+      } catch (err) { bildirim(hataYaz(err)); btn.disabled = false; }
+    };
+  });
+}
+
+// 11. Yöneticiyi değiştir
+function yoneticiDevret(tid, durum) {
+  const adaylar = durum.players.filter((p) => !p.guest && p.id !== durum.table.adminUid);
+  modalAc(`
+    <h2>Yöneticiyi değiştir</h2>
+    ${adaylar.length ? adaylar.map((p) => `<button class="btn" data-aday="${p.id}">${esc(p.name)}</button>`).join("") : `<p class="kucuk">Masada yöneticiliği alabilecek başka oyuncu yok.</p>`}
+    <button class="btn ince" data-kapat>Vazgeç</button>`, (m) => {
+    m.querySelector("[data-kapat]").onclick = modalKapat;
+    m.querySelectorAll("[data-aday]").forEach((b) => b.onclick = async () => {
+      const p = adaylar.find((x) => x.id === b.dataset.aday);
+      try {
+        await updateDoc(doc(db, "tables", tid), { adminUid: p.id, adminName: p.name, adminSeenAt: serverTimestamp() });
+        modalKapat();
+        bildirim(`Yönetici artık ${p.name}.`);
+      } catch (e) { bildirim(hataYaz(e)); }
+    });
+  });
+}
+
+async function oyunuBitir(tid, durum) {
+  if (!confirm("Oyun bitirilsin mi? Bundan sonra el girilemez.")) return;
+  const t = durum.table;
+  const units = birimler(t, durum.players);
+  const totals = toplamlar(t, units, durum.hands);
+  const sira = siralama(t, units, totals);
+  const enIyi = totals[sira[0].id];
+  const galipler = sira.filter((u) => totals[u.id] === enIyi);
+  try {
+    await updateDoc(doc(db, "tables", tid), {
+      status: "finished",
+      finishedAt: serverTimestamp(),
+      finalTotals: totals,
+      winnerUids: galipler.flatMap((u) => u.uyeler.filter((p) => !p.guest).map((p) => p.id)),
+      sonuc: sira.map((u) => ({ id: u.id, ad: u.ad, puan: totals[u.id], uids: u.uyeler.filter((p) => !p.guest).map((p) => p.id) })),
+      elSayisi: durum.hands.length,
+      dogrulanmis: !durum.players.some((p) => p.guest),
+    });
+  } catch (e) { bildirim(hataYaz(e)); }
+}
+
+// 8. Oyun sonu raporu
+function rapor(tid, durum) {
+  const t = durum.table;
+  if (t.iptal) return ekran(`<section class="kart orta"><p>Bu tabela kapatıldı.</p><a class="btn" href="#/">Ana sayfa</a></section>`);
+  const units = birimler(t, durum.players);
+  const totals = toplamlar(t, units, durum.hands);
+  const sira = siralama(t, units, totals);
+  if (!sira.length) return;
+  const galip = sira[0];
+  const galipler = sira.filter((u) => totals[u.id] === totals[galip.id]);
+  const yuksek = (t.settings?.kazanan || "yuksek") === "yuksek";
+
+  // küçük ödüller: en iyi el ve en kötü el
+  let enIyi = null, enKotu = null;
+  durum.hands.forEach((h, i) => units.forEach((u) => {
+    const v = Number(h.scores?.[u.id]) || 0;
+    const iyi = yuksek ? v : -v;
+    if (!enIyi || iyi > enIyi.d) enIyi = { d: iyi, v, u, i };
+    if (!enKotu || iyi < enKotu.d) enKotu = { d: iyi, v, u, i };
+  }));
+
+  ekran(`
+    <header class="ust"><a href="#/" class="geri">‹</a><span class="logo">${esc(t.gameName)}</span></header>
+    <section class="kart orta galip">
+      ${galipler.flatMap((u) => u.uyeler).map((p) => avatar(p.photo, p.name, "buyuk")).join("")}
+      <h1>${esc(galipler.map((u) => u.ad).join(" & "))}</h1>
+      <p class="puan">${galipler.length > 1 ? "Berabere" : "Kazandı"} · ${totals[galip.id]}</p>
+      <p class="kucuk">${durum.hands.length} el · ${tarihYaz(t.finishedAt)}${t.dogrulanmis === false ? " · misafirli maç" : ""}</p>
+    </section>
+    <section class="kart">
+      <ol class="siralama">${sira.map((u) => `<li><span>${esc(u.ad)}</span><strong>${totals[u.id]}</strong></li>`).join("")}</ol>
+    </section>
+    ${durum.hands.length > 1 ? `<section class="kart"><h2>El el puan</h2>${grafik(t, units, durum.hands)}</section>` : ""}
+    ${enIyi && durum.hands.length ? `<section class="kart oduller">
+      <div><span>En iyi el</span><strong>${esc(enIyi.u.ad)}</strong><em>${enIyi.i + 1}. el · ${enIyi.v}</em></div>
+      <div><span>En çok batan</span><strong>${esc(enKotu.u.ad)}</strong><em>${enKotu.i + 1}. el · ${enKotu.v}</em></div>
+    </section>` : ""}
+    <button class="btn ana buyuk" data-paylas>Sonucu paylaş</button>
+    ${kurulumOlayi ? `<button class="btn ince" data-kur>Ana ekrana ekle</button>` : ""}
+    <div class="banner-yeri" data-reklam="rapor"></div>`);
+  $app.querySelector("[data-kur]")?.addEventListener("click", kurulumGoster);
+  $app.querySelector("[data-paylas]").onclick = () => modalAc(`
+      <h2>Paylaşım resmi</h2>
+      <button class="btn" data-bicim="hikaye">Hikâye (dikey)</button>
+      <button class="btn" data-bicim="kare">Kare</button>
+      <button class="btn ince" data-kapat>Vazgeç</button>`, (m) => {
+    m.querySelector("[data-kapat]").onclick = modalKapat;
+    m.querySelectorAll("[data-bicim]").forEach((b) => b.onclick = async () => {
+      b.disabled = true;
+      b.textContent = "Hazırlanıyor…";
+      try {
+        const blob = await resimUret({
+          oyunAdi: t.gameName,
+          tarih: tarihYaz(t.finishedAt),
+          elSayisi: durum.hands.length,
+          site: siteAdi(),
+          sonuc: sira.map((u) => ({ ad: u.ad, puan: totals[u.id], foto: u.uyeler.length === 1 ? u.uyeler[0].photo : "" })),
+        }, b.dataset.bicim);
+        const r = await paylas(blob, `tabela-${t.gameType}.png`);
+        if (r === "indirildi") bildirim("Resim indirildi.");
+        modalKapat();
+      } catch (e) { bildirim(hataYaz(e)); modalKapat(); }
+    });
+  });
+}
+
+function grafik(t, units, hands) {
+  const W = 320, H = 160, P = 8;
+  const start = Number(t.settings?.startScore) || 0;
+  const seriler = units.map((u) => {
+    let top = start;
+    return [start, ...hands.map((h) => (top += Number(h.scores?.[u.id]) || 0))];
+  });
+  const hepsi = seriler.flat();
+  const min = Math.min(...hepsi), max = Math.max(...hepsi);
+  const x = (i) => P + (i * (W - 2 * P)) / hands.length;
+  const y = (v) => H - P - ((v - min) * (H - 2 * P)) / (max - min || 1);
+  const renkler = ["#2f7d57", "#d9822b", "#3a6fd8", "#c23b5a", "#7b55c7", "#1d9aa6", "#8a8a2a", "#555"];
+  return `<svg viewBox="0 0 ${W} ${H}" class="grafik" role="img" aria-label="El el puan grafiği">
+    ${seriler.map((s, k) => `<polyline fill="none" stroke="${renkler[k % renkler.length]}" stroke-width="2.5" points="${s.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}"/>`).join("")}
+  </svg>
+  <div class="lejant">${units.map((u, k) => `<span><i style="background:${renkler[k % renkler.length]}"></i>${esc(u.ad.split(" ")[0])}</span>`).join("")}</div>`;
+}
+
+// ---------- 4. Katılma (QR'dan gelen) ----------
+async function katilEkrani(tid, key) {
+  ekran(`<div class="yukleniyor">Masa açılıyor…</div>`);
+  let t;
+  try {
+    const s = await getDoc(doc(db, "tables", tid));
+    if (!s.exists()) return ekran(`<section class="kart orta"><p>Bu masa bulunamadı.</p><a class="btn" href="#/">Ana sayfa</a></section>`);
+    t = s.data();
+  } catch (e) { return ekran(`<section class="kart orta"><p>${esc(hataYaz(e))}</p></section>`); }
+
+  const masayaGit = () => { history.replaceState(null, "", `#/m/${tid}`); yonlendir(); };
+  if (kullanici && (t.playerUids || []).includes(kullanici.uid)) return masayaGit();
+  if (t.status !== "lobby") {
+    ekran(`
+      <section class="kart orta">
+        <h1>${esc(t.gameName)}</h1>
+        <p>Bu oyun başladı, artık katılınamıyor. Tabelayı izleyebilirsin.</p>
+        <button class="btn ana" data-izle>Tabelayı izle</button>
+      </section>`);
+    $app.querySelector("[data-izle]").onclick = masayaGit;
+    return;
+  }
+  if (!kullanici) {
+    ekran(`
+      <section class="kart orta">
+        <span class="logo">TABELA</span>
+        <h1>${esc(t.gameName)}</h1>
+        <p>${esc(t.adminName || "Yönetici")} seni masaya çağırıyor.</p>
+        ${girisButonu("Google ile giriş yap ve katıl")}
+        <button class="btn ince" data-izle>Sadece izle</button>
+        <p class="kucuk">Bir kez giriş yapınca bu telefonda oturumun açık kalır; sonraki QR'larda doğrudan katılırsın.</p>
+      </section>`);
+    girisBagla();
+    $app.querySelector("[data-izle]").onclick = masayaGit;
+    return; // giriş olunca oturum dinleyicisi bu ekranı yeniden çizer ve otomatik katılır
+  }
+  // Oturum açık: otomatik katıl
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, "tables", tid, "players", kullanici.uid), {
+      name: kullanici.displayName || "Oyuncu", photo: kullanici.photoURL || "",
+      seat: Date.now(), team: 0, guest: false, joinKey: key, joinedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, "tables", tid), { playerUids: arrayUnion(kullanici.uid) });
+    await batch.commit();
+    masayaGit();
+  } catch (e) {
+    console.error(e);
+    ekran(`
+      <section class="kart orta">
+        <h1>Katılamadın</h1>
+        <p>${e?.code === "permission-denied" ? "QR'ın süresi dolmuş olabilir. Yöneticinin ekranındaki güncel QR'ı yeniden okut." : esc(hataYaz(e))}</p>
+        <a class="btn" href="#/">Ana sayfa</a>
+      </section>`);
+  }
+}
+
+// ---------- 10. Geçmiş ve istatistik ----------
+const UCRETSIZ_MAC = 3;
+
+async function benimMaclarim() {
+  // Bileşik dizin gerektirmemek için sadece "içinde ben varım" sorgusu; süzme ve sıralama telefonda.
+  const s = await getDocs(query(collection(db, "tables"), where("playerUids", "array-contains", kullanici.uid)));
+  return s.docs.map((d) => ({ id: d.id, ...d.data() }))
+    .filter((t) => t.status === "finished" && !t.iptal && t.sonuc)
+    .sort((a, b) => ms(b.finishedAt) - ms(a.finishedAt));
+}
+
+function macSatiri(t) {
+  const kazandim = (t.winnerUids || []).includes(kullanici.uid);
+  const ben = (t.sonuc || []).findIndex((u) => (u.uids || []).includes(kullanici.uid));
+  return `<a class="mac" href="#/m/${t.id}">
+    <span><strong>${esc(t.gameName)}</strong><em>${tarihYaz(t.finishedAt)} · ${esc(t.sonuc?.[0]?.ad || "")} kazandı</em></span>
+    <b class="${kazandim ? "kazandi" : ""}">${kazandim ? "1." : ben >= 0 ? ben + 1 + "." : ""}</b>
+  </a>`;
+}
+
+async function gecmisEkrani() {
+  if (!kullanici) return git("#/");
+  ekran(`<header class="ust"><a href="#/" class="geri">‹</a><span class="logo">Geçmiş</span></header><div class="yukleniyor">Yükleniyor…</div>`);
+  let maclar, acikKadar = 0;
+  try {
+    maclar = await benimMaclarim();
+    const u = await getDoc(doc(db, "users", kullanici.uid));
+    acikKadar = ms(u.data()?.gecmisAcikKadar);
+  } catch (e) { return bildirim(hataYaz(e)); }
+
+  // istatistik sadece misafirsiz (doğrulanmış) maçlardan
+  const stat = {};
+  maclar.filter((t) => t.dogrulanmis !== false).forEach((t) => {
+    const s = (stat[t.gameName] ||= { oyun: 0, galibiyet: 0 });
+    s.oyun++;
+    if ((t.winnerUids || []).includes(kullanici.uid)) s.galibiyet++;
+  });
+  const acik = acikKadar > Date.now();
+  const gorunen = acik ? maclar : maclar.slice(0, UCRETSIZ_MAC);
+  const kilitli = acik ? 0 : Math.max(0, maclar.length - UCRETSIZ_MAC);
+
+  ekran(`
+    <header class="ust"><a href="#/" class="geri">‹</a><span class="logo">Geçmiş</span></header>
+    <section class="kart">
+      <h2>Galibiyet oranı</h2>
+      ${Object.keys(stat).length ? `<ul class="istatistik">${Object.entries(stat).map(([ad, s]) => `
+        <li><span>${esc(ad)}</span><span>${s.galibiyet}/${s.oyun}</span><b>%${Math.round((100 * s.galibiyet) / s.oyun)}</b></li>`).join("")}</ul>`
+        : `<p class="kucuk">Henüz bitmiş maç yok.</p>`}
+    </section>
+    <section class="kart">
+      <h2>Maçlar</h2>
+      ${gorunen.map(macSatiri).join("") || `<p class="kucuk">Henüz bitmiş maç yok.</p>`}
+      ${kilitli ? `<div class="kilit">
+        <p>${kilitli} eski maç daha var.</p>
+        <button class="btn" data-ac>Eski maçları 24 saat aç</button>
+      </div>` : ""}
+    </section>
+    <div class="banner-yeri" data-reklam="gecmis"></div>`);
+  $app.querySelector("[data-ac]")?.addEventListener("click", async () => {
+    // TODO: ödüllü reklam (AdSense Offerwall) bağlanınca bu düğme reklamdan sonra çalışacak.
+    try {
+      await setDoc(doc(db, "users", kullanici.uid), { gecmisAcikKadar: Timestamp.fromMillis(Date.now() + 24 * 3600_000) }, { merge: true });
+      gecmisEkrani();
+    } catch (e) { bildirim(hataYaz(e)); }
+  });
+}
+
+// ---------- başlat ----------
+window.addEventListener("hashchange", yonlendir);
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); kurulumOlayi = e; });
+
+let oncekiUid;
+oturumDinle((u) => {
+  kullanici = u;
+  const ilk = !oturumHazir;
+  oturumHazir = true;
+  if (ilk || oncekiUid !== u?.uid) yonlendir();
+  oncekiUid = u?.uid;
+});
