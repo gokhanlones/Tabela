@@ -8,9 +8,12 @@ export const OYUNLAR = [
   { id: "51", ad: "51", startScore: 0, kazanan: "dusuk", hedefPuan: null, elSayisi: 9, esli: false, aciklama: "En düşük puan kazanır" },
   { id: "batak", ad: "Batak", startScore: 0, kazanan: "yuksek", hedefPuan: null, elSayisi: 13, esli: false, aciklama: "Alınan el toplanır, batınca eksi yazılır" },
   { id: "pisti", ad: "Pişti", startScore: 0, kazanan: "yuksek", hedefPuan: 151, elSayisi: null, esli: false, aciklama: "Hedef puana ilk ulaşan kazanır" },
-  { id: "tavla", ad: "Tavla", startScore: 0, kazanan: "yuksek", hedefPuan: 5, elSayisi: null, esli: false, aciklama: "Kazanılan oyunlar toplanır" },
+  { id: "tavla", ad: "Tavla", startScore: 0, kazanan: "yuksek", hedefPuan: null, elSayisi: null, esli: false, aciklama: "İki kişi, el usulü, tek ekran" },
   { id: "serbest", ad: "Serbest", startScore: 0, kazanan: "yuksek", hedefPuan: null, elSayisi: null, esli: false, aciklama: "Her şeyi sen belirle" },
 ];
+
+// Tavla el usulü oynanır, tek ekranda artı eksiyle tutulur; masadaki ilk iki kişi oynar.
+export function tavlaMi(table) { return table?.gameType === "tavla"; }
 
 export function oyunBul(id) {
   return OYUNLAR.find((o) => o.id === id) || OYUNLAR[OYUNLAR.length - 1];
@@ -28,7 +31,8 @@ export function birimler(table, players) {
     }));
     return takimlar;
   }
-  return sirali.map((p) => ({ id: p.id, ad: p.name, uyeler: [p] }));
+  const oynayan = tavlaMi(table) ? sirali.slice(0, 2) : sirali;
+  return oynayan.map((p) => ({ id: p.id, ad: p.name, uyeler: [p] }));
 }
 
 // Toplamlar her zaman ellerden hesaplanır (geri alınan el toplamı bozamaz).

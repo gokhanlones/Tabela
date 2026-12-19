@@ -3,7 +3,7 @@ import {
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
 } from "./fb.js?v=__SURUM__";
-import { OYUNLAR, oyunBul, birimler, toplamlar, siralama, bitisUyarisi } from "./games.js?v=__SURUM__";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi } from "./games.js?v=__SURUM__";
 import { resimUret, paylas } from "./share.js?v=__SURUM__";
 
 const $app = document.getElementById("app");
@@ -184,7 +184,16 @@ function yeniEkrani() {
     <section class="oyunlar">
       ${OYUNLAR.map((o) => `<button class="oyun-kart" data-oyun="${o.id}"><strong>${esc(o.ad)}</strong><span>${esc(o.aciklama)}</span></button>`).join("")}
     </section>`);
-  $app.querySelectorAll("[data-oyun]").forEach((b) => b.onclick = () => ayarEkrani(b.dataset.oyun));
+  $app.querySelectorAll("[data-oyun]").forEach((b) => b.onclick = async () => {
+    if (b.dataset.oyun !== "tavla") return ayarEkrani(b.dataset.oyun);
+    // Tavlada ayar yok: dokununca masa açılır
+    const o = oyunBul("tavla");
+    b.disabled = true;
+    try {
+      const id = await masaOlustur(o, { startScore: 0, kazanan: "yuksek", elSayisi: null, hedefPuan: null, sifir: false, esli: false }, true);
+      git("#/m/" + id);
+    } catch (err) { bildirim(hataYaz(err)); b.disabled = false; }
+  });
 }
 
 function ayarEkrani(oyunId) {
@@ -264,7 +273,7 @@ function masaEkrani(tid) {
     const t = durum.table;
     const yonetici = kullanici && kullanici.uid === t.adminUid;
     if (t.status === "lobby") return yonetici ? lobiYonetici(tid, durum) : lobiOyuncu(tid, durum);
-    if (t.status === "active") return canliTabela(tid, durum, yonetici);
+    if (t.status === "active") return tavlaMi(t) ? tavlaEkrani(tid, durum, yonetici) : canliTabela(tid, durum, yonetici);
     return rapor(tid, durum);
   };
 
@@ -338,7 +347,7 @@ function lobiYonetici(tid, durum) {
           <input name="ad" placeholder="Telefonu olmayan oyuncu adı" maxlength="30">
           <button class="btn" type="submit">Ekle</button>
         </form>
-        <p class="kucuk">Misafir eklenen maç istatistiklere sayılmaz.</p>
+        <p class="kucuk">Misafir eklenen maç istatistiklere sayılmaz.${tavlaMi(t) ? " Tavlada listedeki ilk iki kişi oynar." : ""}</p>
       </section>
       <button class="btn ana buyuk" data-baslat>Başlat</button>
       <button class="btn ince tehlike" data-iptal>Tabelayı kapat</button>`);
@@ -499,6 +508,89 @@ function canliTabela(tid, durum, yonetici) {
   });
 }
 
+// Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
+// Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
+function tavlaTahtasi() {
+  const ucgen = (x, ust, renk) => ust
+    ? `<polygon points="${x},12 ${x + 22},12 ${x + 11},92" fill="${renk}"/>`
+    : `<polygon points="${x},188 ${x + 22},188 ${x + 11},108" fill="${renk}"/>`;
+  let parca = "";
+  for (let i = 0; i < 6; i++) {
+    const solX = 14 + i * 24, sagX = 186 + i * 24;
+    parca += ucgen(solX, true, i % 2 ? "#e9d3a6" : "#8b2e1f") + ucgen(sagX, true, i % 2 ? "#e9d3a6" : "#8b2e1f");
+    parca += ucgen(solX, false, i % 2 ? "#8b2e1f" : "#e9d3a6") + ucgen(sagX, false, i % 2 ? "#8b2e1f" : "#e9d3a6");
+  }
+  return `<svg class="tavla-tahta" viewBox="0 0 344 200" role="img" aria-label="Tavla tahtası">
+    <rect x="0" y="0" width="344" height="200" rx="12" fill="#5a3318"/>
+    <rect x="10" y="8" width="150" height="184" rx="4" fill="#c99a5b"/>
+    <rect x="184" y="8" width="150" height="184" rx="4" fill="#c99a5b"/>
+    ${parca}
+    <rect x="162" y="8" width="20" height="184" fill="#3e220f"/>
+    <circle cx="150" cy="100" r="9" fill="#fff" stroke="#333"/><circle cx="194" cy="100" r="9" fill="#222" stroke="#000"/>
+  </svg>`;
+}
+
+function tavlaEkrani(tid, durum, yonetici) {
+  const t = durum.table;
+  const units = birimler(t, durum.players);
+  if (units.length < 2) return canliTabela(tid, durum, yonetici);
+  const totals = toplamlar(t, units, durum.hands);
+  const benOyuncuyum = kullanici && (t.playerUids || []).includes(kullanici.uid);
+  const yoneticiKayip = !yonetici && benOyuncuyum && Date.now() - ms(t.adminSeenAt) > DEVRALMA_MS && ms(t.adminSeenAt) > 0;
+  const [ust, alt] = units;
+  const lider = totals[ust.id] === totals[alt.id] ? null : (totals[ust.id] > totals[alt.id] ? ust.id : alt.id);
+
+  const kutu = (u) => `
+    <div class="tavla-kutu ${u.id === lider ? "lider" : ""}">
+      ${yonetici ? `<button class="tavla-btn" data-eksi="${esc(u.id)}" aria-label="${esc(u.ad)} için bir el geri al" ${totals[u.id] > 0 ? "" : "disabled"}>−</button>` : ""}
+      <div class="tavla-oyuncu">
+        ${avatar(u.uyeler[0]?.photo, u.ad)}
+        <span class="ad">${esc(u.ad.split(" ")[0])}</span>
+        <strong class="sayi">${totals[u.id]}</strong>
+      </div>
+      ${yonetici ? `<button class="tavla-btn arti" data-arti="${esc(u.id)}" aria-label="${esc(u.ad)} bir el aldı">+</button>` : ""}
+    </div>`;
+
+  ekran(`
+    <header class="ust">
+      <a href="#/" class="geri">‹</a><span class="logo">Tavla</span>
+      ${yonetici ? `<button class="menu" data-menu aria-label="Menü">⋮</button>` : `<span class="canli">● canlı</span>`}
+    </header>
+    ${yoneticiKayip ? `<section class="kart uyari">Yönetici 2 dakikadır görünmüyor. <button class="btn" data-devral>Yöneticiliği al</button></section>` : ""}
+    <section class="tavla">
+      ${kutu(ust)}
+      ${tavlaTahtasi()}
+      ${kutu(alt)}
+    </section>
+    ${yonetici ? `<p class="kucuk orta">Eli alanın artısına bas. Mars için iki kez bas.</p>
+      <button class="btn ana buyuk" data-bitir>Oyunu bitir</button>` : `<div class="banner-yeri" data-reklam="canli"></div>`}`);
+
+  if (!yonetici) {
+    $app.querySelector("[data-devral]")?.addEventListener("click", () => {
+      updateDoc(doc(db, "tables", tid), { adminUid: kullanici.uid, adminName: kullanici.displayName || "Oyuncu", adminSeenAt: serverTimestamp() })
+        .then(() => bildirim("Yönetici artık sensin.")).catch((e) => bildirim(hataYaz(e)));
+    });
+    return;
+  }
+  $app.querySelectorAll("[data-arti]").forEach((b) => b.onclick = () => {
+    const scores = {};
+    units.forEach((u) => { scores[u.id] = u.id === b.dataset.arti ? 1 : 0; });
+    const no = durum.hands.reduce((m, h) => Math.max(m, h.no || 0), 0) + 1;
+    addDoc(collection(db, "tables", tid, "hands"), { no, scores, by: kullanici.uid, at: serverTimestamp() }).catch((e) => bildirim(hataYaz(e)));
+  });
+  $app.querySelectorAll("[data-eksi]").forEach((b) => b.onclick = () => {
+    const son = [...durum.hands].reverse().find((h) => Number(h.scores?.[b.dataset.eksi]) > 0);
+    if (son) deleteDoc(doc(db, "tables", tid, "hands", son.id)).catch((e) => bildirim(hataYaz(e)));
+  });
+  $app.querySelector("[data-bitir]").onclick = () => oyunuBitir(tid, durum);
+  $app.querySelector("[data-menu]").onclick = () => modalAc(`
+      <button class="btn" data-devret>Yöneticiyi değiştir</button>
+      <button class="btn ince" data-kapat>Kapat</button>`, (m) => {
+    m.querySelector("[data-devret]").onclick = () => yoneticiDevret(tid, durum);
+    m.querySelector("[data-kapat]").onclick = modalKapat;
+  });
+}
+
 // 6. El girişi
 function elGirisi(tid, durum, units, el) {
   modalAc(`
@@ -605,6 +697,7 @@ function rapor(tid, durum) {
   const galip = sira[0];
   const galipler = sira.filter((u) => totals[u.id] === totals[galip.id]);
   const yuksek = (t.settings?.kazanan || "yuksek") === "yuksek";
+  const tavla = tavlaMi(t);
 
   // küçük ödüller: en iyi el ve en kötü el
   let enIyi = null, enKotu = null;
@@ -620,14 +713,14 @@ function rapor(tid, durum) {
     <section class="kart orta galip">
       ${galipler.flatMap((u) => u.uyeler).map((p) => avatar(p.photo, p.name, "buyuk")).join("")}
       <h1>${esc(galipler.map((u) => u.ad).join(" & "))}</h1>
-      <p class="puan">${galipler.length > 1 ? "Berabere" : "Kazandı"} · ${totals[galip.id]}</p>
-      <p class="kucuk">${durum.hands.length} el · ${tarihYaz(t.finishedAt)}${t.dogrulanmis === false ? " · misafirli maç" : ""}</p>
+      <p class="puan">${galipler.length > 1 ? "Berabere" : "Kazandı"} · ${tavla ? sira.map((u) => totals[u.id]).join(" – ") : totals[galip.id]}</p>
+      <p class="kucuk">${tavla ? "" : `${durum.hands.length} el · `}${tarihYaz(t.finishedAt)}${t.dogrulanmis === false ? " · misafirli maç" : ""}</p>
     </section>
-    <section class="kart">
+    ${tavla ? "" : `<section class="kart">
       <ol class="siralama">${sira.map((u) => `<li><span>${esc(u.ad)}</span><strong>${totals[u.id]}</strong></li>`).join("")}</ol>
-    </section>
-    ${durum.hands.length > 1 ? `<section class="kart"><h2>El el puan</h2>${grafik(t, units, durum.hands)}</section>` : ""}
-    ${enIyi && durum.hands.length ? `<section class="kart oduller">
+    </section>`}
+    ${!tavla && durum.hands.length > 1 ? `<section class="kart"><h2>El el puan</h2>${grafik(t, units, durum.hands)}</section>` : ""}
+    ${!tavla && enIyi && durum.hands.length ? `<section class="kart oduller">
       <div><span>En iyi el</span><strong>${esc(enIyi.u.ad)}</strong><em>${enIyi.i + 1}. el · ${enIyi.v}</em></div>
       <div><span>En çok batan</span><strong>${esc(enKotu.u.ad)}</strong><em>${enKotu.i + 1}. el · ${enKotu.v}</em></div>
     </section>` : ""}
@@ -649,6 +742,7 @@ function rapor(tid, durum) {
           oyunAdi: t.gameName,
           tarih: tarihYaz(t.finishedAt),
           elSayisi: durum.hands.length,
+          tavla,
           site: siteAdi(),
           sonuc: sira.map((u) => ({ ad: u.ad, puan: totals[u.id], foto: u.uyeler.length === 1 ? u.uyeler[0].photo : "" })),
         }, b.dataset.bicim);
