@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js";
-import { OYUNLAR, oyunBul, birimler, toplamlar, siralama, bitisUyarisi } from "./games.js";
-import { resimUret, paylas } from "./share.js";
+} from "./fb.js?v=__SURUM__";
+import { OYUNLAR, oyunBul, birimler, toplamlar, siralama, bitisUyarisi } from "./games.js?v=__SURUM__";
+import { resimUret, paylas } from "./share.js?v=__SURUM__";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
