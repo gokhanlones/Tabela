@@ -4,12 +4,12 @@
 // Bu değerler gizli değildir; güvenliği firestore.rules sağlar.
 
 export const firebaseConfig = {
-  apiKey: "BURAYA_API_KEY",
-  authDomain: "BURAYA_PROJE_ID.firebaseapp.com",
-  projectId: "BURAYA_PROJE_ID",
-  storageBucket: "BURAYA_PROJE_ID.firebasestorage.app",
-  messagingSenderId: "BURAYA_SENDER_ID",
-  appId: "BURAYA_APP_ID",
+  apiKey: "AIzaSyAe5YzWVbJqCVIWImcpb0SDXafudLU6mhY",
+  authDomain: "tabela-becdb.firebaseapp.com",
+  projectId: "tabela-becdb",
+  storageBucket: "tabela-becdb.firebasestorage.app",
+  messagingSenderId: "1062638703740",
+  appId: "1:1062638703740:web:f10b9ca1af60484f47a5f9",
 };
 
 export const ayarEksik = Object.values(firebaseConfig).some((v) => String(v).includes("BURAYA"));
