@@ -66,7 +66,7 @@ export async function resimUret(bilgi, bicim = "hikaye") {
   y += kisa ? 60 : 80;
   ctx.fillStyle = "#d7efe2";
   ctx.font = `500 ${kisa ? 36 : 44}px system-ui, sans-serif`;
-  ctx.fillText(`${bilgi.oyunAdi} · ${bilgi.elSayisi} el · ${bilgi.tarih}`, W / 2, y);
+  ctx.fillText(bilgi.tavla ? `${bilgi.oyunAdi} · ${bilgi.tarih}` : `${bilgi.oyunAdi} · ${bilgi.elSayisi} el · ${bilgi.tarih}`, W / 2, y);
 
   const fotolar = await Promise.all(bilgi.sonuc.map((s) => fotoYukle(s.foto)));
   const galip = bilgi.sonuc[0];
@@ -80,7 +80,8 @@ export async function resimUret(bilgi, bicim = "hikaye") {
   ctx.fillStyle = "#f5c542";
   ctx.font = `700 ${kisa ? 40 : 50}px system-ui, sans-serif`;
   const berabere = bilgi.sonuc[1] && bilgi.sonuc[1].puan === galip.puan;
-  ctx.fillText(`${berabere ? "Berabere" : "Kazandı"} · ${galip.puan}`, W / 2, y);
+  const skor = bilgi.tavla ? bilgi.sonuc.map((s) => s.puan).join(" – ") : galip.puan;
+  ctx.fillText(`${berabere ? "Berabere" : "Kazandı"} · ${skor}`, W / 2, y);
 
   y += kisa ? 50 : 110;
   const satirH = kisa ? 78 : 120;

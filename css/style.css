@@ -175,3 +175,21 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
   background: #1b1f1d; color: #fff; padding: 10px 16px; border-radius: 10px; max-width: 90vw;
   box-shadow: 0 4px 14px rgba(0,0,0,.25);
 }
+
+/* Tavla tek ekran */
+.tavla { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
+.tavla-tahta { width: 100%; height: auto; display: block; border-radius: 12px; box-shadow: var(--golge); }
+.tavla-kutu {
+  display: flex; align-items: center; gap: 10px; background: var(--kart);
+  border-radius: 14px; padding: 10px; box-shadow: var(--golge); border: 2px solid transparent;
+}
+.tavla-kutu.lider { border-color: var(--altin); }
+.tavla-oyuncu { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tavla-oyuncu .ad { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tavla-oyuncu .sayi { font-size: 2.4rem; line-height: 1; font-variant-numeric: tabular-nums; min-width: 1.4em; text-align: center; }
+.tavla-btn {
+  width: 56px; height: 56px; flex: none; border-radius: 14px; border: 1px solid var(--cizgi);
+  background: var(--zemin); color: var(--metin); font-size: 1.8rem; font-weight: 700; cursor: pointer;
+}
+.tavla-btn.arti { background: var(--yesil); border-color: var(--yesil); color: #fff; }
+.tavla-btn:disabled { opacity: .35; }
