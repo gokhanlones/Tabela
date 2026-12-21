@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21k";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21k";
-import { resimUret, paylas } from "./share.js?v=21k";
+} from "./fb.js?v=21l";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21l";
+import { resimUret, paylas } from "./share.js?v=21l";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -167,6 +167,7 @@ const ikon = {
   ev: `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
   arti: `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>`,
   gecmis: `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+  cop: `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   cikis: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   ayar: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
   davet: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5M19 8v6M16 11h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
@@ -729,7 +730,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21k" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21l" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
@@ -1171,19 +1172,26 @@ const UCRETSIZ_MAC = 3;
 
 async function benimMaclarim() {
   // Bileşik dizin gerektirmemek için sadece "içinde ben varım" sorgusu; süzme ve sıralama telefonda.
-  const s = await getDocs(query(collection(db, "tables"), where("playerUids", "array-contains", kullanici.uid)));
+  // Kullanıcının geçmişinden sildiği maçlar users/{uid}.gizliMaclar'da tutulur; maçın kendisi diğer oyuncular için durur.
+  const [s, u] = await Promise.all([
+    getDocs(query(collection(db, "tables"), where("playerUids", "array-contains", kullanici.uid))),
+    getDoc(doc(db, "users", kullanici.uid)),
+  ]);
+  const gizli = new Set(u.data()?.gizliMaclar || []);
   return s.docs.map((d) => ({ id: d.id, ...d.data() }))
-    .filter((t) => t.status === "finished" && !t.iptal && t.sonuc)
+    .filter((t) => t.status === "finished" && !t.iptal && t.sonuc && !gizli.has(t.id))
     .sort((a, b) => ms(b.finishedAt) - ms(a.finishedAt));
 }
 
-function macSatiri(t) {
+function macSatiri(t, silinebilir = false) {
   const kazandim = (t.winnerUids || []).includes(kullanici.uid);
   const ben = (t.sonuc || []).findIndex((u) => (u.uids || []).includes(kullanici.uid));
-  return `<a class="mac" href="#/m/${t.id}">
+  const satir = `<a class="mac" href="#/m/${t.id}">
     <span><strong>${esc(t.gameName)}</strong><em>${tarihYaz(t.finishedAt)} · ${esc(t.sonuc?.[0]?.ad || "")} kazandı</em></span>
     <b class="${kazandim ? "kazandi" : ""}">${kazandim ? "1." : ben >= 0 ? ben + 1 + "." : ""}</b>
   </a>`;
+  if (!silinebilir) return satir;
+  return `<div class="mac-sil-satir">${satir}<button class="mac-sil" data-sil="${esc(t.id)}" aria-label="Bu maçı geçmişimden sil" title="Geçmişimden sil">${ikon.cop}</button></div>`;
 }
 
 // Süreyi kısa yaz: "45 sn", "4 dk", "1 sa 5 dk"
@@ -1279,13 +1287,24 @@ async function gecmisEkrani() {
     </section>
     <section class="kart">
       <h2>Maçlar</h2>
-      ${gorunen.map(macSatiri).join("") || `<p class="kucuk">Henüz bitmiş maç yok.</p>`}
+      ${gorunen.map((t) => macSatiri(t, true)).join("") || `<p class="kucuk">Henüz bitmiş maç yok.</p>`}
       ${kilitli ? `<div class="kilit">
         <p>${kilitli} eski maç daha var.</p>
         <button class="btn" data-ac>Eski maçları 24 saat aç</button>
       </div>` : ""}
     </section>
     <div class="banner-yeri" data-reklam="gecmis"></div>`);
+  // Tek tek silme: maç yalnızca bu kullanıcının geçmişinden ve istatistiklerinden kalkar
+  $app.querySelectorAll("[data-sil]").forEach((b) => b.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const t = maclar.find((m) => m.id === b.dataset.sil);
+    if (!t || !confirm(`${t.gameName} maçı (${tarihYaz(t.finishedAt)}) geçmişinden silinsin mi?\nDiğer oyuncuların geçmişinde kalır.`)) return;
+    b.disabled = true;
+    try {
+      await setDoc(doc(db, "users", kullanici.uid), { gizliMaclar: arrayUnion(t.id) }, { merge: true });
+      gecmisEkrani();
+    } catch (err) { b.disabled = false; bildirim(hataYaz(err)); }
+  }));
   $app.querySelector("[data-ac]")?.addEventListener("click", async () => {
     // TODO: ödüllü reklam (AdSense Offerwall) bağlanınca bu düğme reklamdan sonra çalışacak.
     try {
