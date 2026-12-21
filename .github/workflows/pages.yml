@@ -25,7 +25,7 @@ jobs:
       - name: Yayınlanacak dosyaları hazırla
         run: |
           mkdir -p _site
-          cp -r index.html manifest.webmanifest icon.svg css js vendor _site/
+          cp -r index.html manifest.webmanifest icon.svg css js vendor img _site/
           # Her yayında dosya adreslerine yeni sürüm ekle, telefonlar eski dosyayı önbellekten getirmesin
           SURUM="${GITHUB_SHA::7}"
           sed -i "s/__SURUM__/${SURUM}/g" _site/index.html _site/js/*.js
