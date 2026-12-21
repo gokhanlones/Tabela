@@ -251,9 +251,9 @@ async function anaEkran() {
   }
 }
 
-// İstatistik şeridi: kartlar ekranı kaplar, her saniye bir sonrakine geçer, sona gelince tek tek geri döner.
+// İstatistik şeridi: kartlar ekranı kaplar, 4 saniyede bir sonrakine geçer, sona gelince tek tek geri döner.
 // Parmakla kaydırınca otomatik geçiş birkaç saniye bekler. Alttaki noktalar hangi kartta olunduğunu gösterir.
-const SERIT_ARALIK = 1000;
+const SERIT_ARALIK = 4000;
 function seritAkit(el, $nokta) {
   const kartlar = [...el.children];
   if ($nokta) $nokta.innerHTML = kartlar.map(() => "<i></i>").join("");
