@@ -9,13 +9,30 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=21a">
+  <link rel="stylesheet" href="css/style.css?v=21b">
 </head>
 <body>
-  <main id="app"><div class="yukleniyor">Yükleniyor…</div></main>
+  <div id="acilis" class="acilis">
+    <span class="acilis-logo">TABELA</span>
+    <span id="acilis-durum" class="acilis-durum">Açılıyor…</span>
+  </div>
+  <header id="ustbar" class="ustbar" hidden>
+    <button id="hamburger" class="hamburger" aria-label="Menüyü aç">
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+    <a href="#/" class="logo">TABELA</a>
+    <button id="ust-kisi" class="ust-kisi" aria-label="Menü"></button>
+  </header>
+  <main id="app"></main>
+  <nav id="altbar" class="altbar" hidden aria-label="Alt menü">
+    <a href="#/" data-yol="ana"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Ana sayfa</span></a>
+    <a href="#/yeni" data-yol="yeni" class="orta-dugme"><span class="arti"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></span><span>Tabela aç</span></a>
+    <a href="#/gecmis" data-yol="gecmis"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Geçmiş</span></a>
+  </nav>
+  <div id="yanmenu" class="yanmenu" hidden></div>
   <div id="modal" class="modal" hidden></div>
   <noscript>Tabela'nın çalışması için JavaScript gerekiyor.</noscript>
-  <script src="vendor/qrcode.js?v=21a"></script>
-  <script type="module" src="js/app.js?v=21a"></script>
+  <script src="vendor/qrcode.js?v=21b"></script>
+  <script type="module" src="js/app.js?v=21b"></script>
 </body>
 </html>
