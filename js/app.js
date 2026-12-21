@@ -3,7 +3,7 @@ import {
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
 } from "./fb.js?v=21f";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor } from "./games.js?v=21f";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21f";
 import { resimUret, paylas } from "./share.js?v=21f";
 
 const $app = document.getElementById("app");
@@ -225,10 +225,10 @@ function ayarEksikEkrani() {
 async function anaEkran() {
   if (!kullanici) return girisEkrani();
   ekran(`
-    <section class="kart">
-      <p class="selam">Merhaba ${esc((kullanici.displayName || "").split(" ")[0])}</p>
-      <button class="btn ana buyuk" data-yeni>+ Tabela aç</button>
-      <p class="kucuk">Katılmak için yöneticinin ekranındaki QR'ı telefonunun kamerasıyla okut.</p>
+    <p class="selam">Merhaba ${esc((kullanici.displayName || "").split(" ")[0])}</p>
+    <section class="istatistik-izgara" id="istatistik">
+      ${["Günün şampiyonu", "Haftanın şampiyonu", "Ayın şampiyonu", "En fazla galibiyet", "En hızlı el", "En hızlı oyuncu"]
+        .map((b) => `<div class="ist-kart"><span>${b}</span><strong>…</strong></div>`).join("")}
     </section>
     <section class="kart">
       <div class="baslik-satir"><h2>Son maçlar</h2><a href="#/gecmis">Tümü</a></div>
@@ -236,17 +236,62 @@ async function anaEkran() {
     </section>
     ${kurulumOlayi ? `<button class="btn ince" data-kur>Ana ekrana ekle</button>` : ""}
     <div class="banner-yeri" data-reklam="ana"></div>`);
-  $app.querySelector("[data-yeni]").onclick = () => git("#/yeni");
   $app.querySelector("[data-kur]")?.addEventListener("click", kurulumGoster);
   try {
     const maclar = await benimMaclarim();
     const $son = document.getElementById("son-maclar");
     if (!$son) return;
     $son.innerHTML = maclar.length ? maclar.slice(0, 3).map(macSatiri).join("") : "Henüz bitmiş maç yok.";
+    const $ist = document.getElementById("istatistik");
+    if ($ist) $ist.innerHTML = istatistikKartlari(maclar);
   } catch (e) {
     const $son = document.getElementById("son-maclar");
     if ($son) $son.textContent = hataYaz(e);
   }
+}
+
+// Ana sayfa istatistikleri: oynadığın maçlardan (misafirsiz olanlar) hesaplanır
+function istatistikKartlari(maclar) {
+  const dogru = maclar.filter((t) => t.dogrulanmis !== false);
+  // uid -> ad, tek kişilik sonuç satırlarından
+  const adlar = {};
+  dogru.forEach((t) => (t.sonuc || []).forEach((s) => { if ((s.uids || []).length === 1) adlar[s.uids[0]] ||= s.ad; }));
+  const ad = (uid) => (uid === kullanici.uid ? "Sen" : (adlar[uid] || "Oyuncu").split(" ")[0]);
+
+  const simdi = new Date();
+  const gun = new Date(simdi.getFullYear(), simdi.getMonth(), simdi.getDate()).getTime();
+  const hafta = gun - ((simdi.getDay() + 6) % 7) * 86400000; // pazartesi
+  const ay = new Date(simdi.getFullYear(), simdi.getMonth(), 1).getTime();
+
+  const sampiyon = (baslangic) => {
+    const say = {};
+    dogru.filter((t) => ms(t.finishedAt) >= baslangic).forEach((t) => (t.winnerUids || []).forEach((u) => { say[u] = (say[u] || 0) + 1; }));
+    const en = Object.entries(say).sort((a, b) => b[1] - a[1])[0];
+    return en ? { ana: ad(en[0]), alt: `${en[1]} galibiyet` } : null;
+  };
+
+  let hizli = null;
+  const oyuncu = {};
+  dogru.forEach((t) => {
+    if (t.hizliEl && (!hizli || t.hizliEl.ms < hizli.ms)) hizli = { ...t.hizliEl, oyun: t.gameName };
+    Object.values(t.elSureleri || {}).forEach((o) => {
+      const anahtar = (o.uids || []).join("+") || o.ad;
+      const x = (oyuncu[anahtar] ||= { uids: o.uids || [], ad: o.ad, toplam: 0, adet: 0 });
+      x.toplam += o.toplam; x.adet += o.adet;
+    });
+  });
+  const enHizliOyuncu = Object.values(oyuncu).filter((o) => o.adet >= 3).sort((a, b) => a.toplam / a.adet - b.toplam / b.adet)[0];
+  const kim = (o) => (o.uids?.length === 1 && (o.uids[0] === kullanici.uid || adlar[o.uids[0]]) ? ad(o.uids[0]) : (o.ad || "Oyuncu").split(" ")[0]);
+
+  const kartlar = [
+    ["Günün şampiyonu", sampiyon(gun)],
+    ["Haftanın şampiyonu", sampiyon(hafta)],
+    ["Ayın şampiyonu", sampiyon(ay)],
+    ["En fazla galibiyet", sampiyon(0)],
+    ["En hızlı el", hizli ? { ana: sureYaz(hizli.ms), alt: `${kim(hizli)} · ${hizli.oyun || ""}` } : null],
+    ["En hızlı oyuncu", enHizliOyuncu ? { ana: kim(enHizliOyuncu), alt: `el başına ${sureYaz(enHizliOyuncu.toplam / enHizliOyuncu.adet)}` } : null],
+  ];
+  return kartlar.map(([b, v]) => `<div class="ist-kart${v ? "" : " bos"}"><span>${b}</span><strong>${v ? esc(v.ana) : "Henüz yok"}</strong>${v ? `<em>${esc(v.alt)}</em>` : ""}</div>`).join("");
 }
 
 async function kurulumGoster() {
@@ -873,8 +918,26 @@ async function oyunuBitir(tid, durum) {
   const sira = siralama(t, units, totals);
   const enIyi = totals[sira[0].id];
   const galipler = sira.filter((u) => totals[u.id] === enIyi);
+  // el süreleri: her el, bir önceki elden (ilk elde oyunun başından) yazılana kadar geçen zaman
+  const bas = ms(t.startedAt) || ms(t.createdAt);
+  let onceki = bas, hizliEl = null;
+  const elSureleri = {};
+  durum.hands.forEach((h) => {
+    const z = ms(h.at);
+    const d = z && onceki ? z - onceki : 0;
+    if (z) onceki = z;
+    if (!(d > 0)) return;
+    const k = elKazanani(t, units, h);
+    if (!k) return;
+    const uids = k.uyeler.filter((p) => !p.guest).map((p) => p.id);
+    if (!hizliEl || d < hizliEl.ms) hizliEl = { ms: d, ad: k.ad, uids };
+    const o = (elSureleri[k.id] ||= { ad: k.ad, uids, toplam: 0, adet: 0 });
+    o.toplam += d; o.adet++;
+  });
   try {
     await updateDoc(doc(db, "tables", tid), {
+      hizliEl,
+      elSureleri,
       status: "finished",
       finishedAt: serverTimestamp(),
       finalTotals: totals,
