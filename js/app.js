@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21b";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi } from "./games.js?v=21b";
-import { resimUret, paylas } from "./share.js?v=21b";
+} from "./fb.js?v=21c";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor } from "./games.js?v=21c";
+import { resimUret, paylas } from "./share.js?v=21c";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -167,6 +167,7 @@ const ikon = {
   arti: `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>`,
   gecmis: `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
   cikis: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  ayar: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
   indir: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 };
 
@@ -192,6 +193,7 @@ function yanMenuAc() {
         <a href="#/" data-kapat>${ikon.ev} Ana sayfa</a>
         <a href="#/yeni" data-kapat>${ikon.arti} Tabela aç</a>
         <a href="#/gecmis" data-kapat>${ikon.gecmis} Geçmiş maçlarım</a>
+        <button data-ayarlar>${ikon.ayar} Ayarlar</button>
         ${kurulumOlayi ? `<button data-kur>${ikon.indir} Ana ekrana ekle</button>` : ""}
         <button data-cikis>${ikon.cikis} Çıkış yap</button>` : girisButonu()}
       <p class="kucuk yanmenu-alt">Masaya katılmak için yöneticinin ekranındaki QR'ı telefonunun kamerasıyla okut.</p>
@@ -201,6 +203,7 @@ function yanMenuAc() {
   $m.onclick = (e) => { if (e.target === $m || e.target.closest("[data-kapat]")) yanMenuKapat(); };
   $m.querySelector("[data-cikis]")?.addEventListener("click", async () => { yanMenuKapat(); await cikis(); git("#/"); });
   $m.querySelector("[data-kur]")?.addEventListener("click", () => { yanMenuKapat(); kurulumGoster(); });
+  $m.querySelector("[data-ayarlar]")?.addEventListener("click", () => { yanMenuKapat(); ayarlarAc(); });
   girisBagla($m);
 }
 function yanMenuKapat() {
@@ -352,7 +355,8 @@ async function masaOlustur(oyun, settings, benOynuyorum) {
 
 // ---------- 3-8. Masa: bekleme odası, canlı tabela, rapor ----------
 function masaEkrani(tid) {
-  const durum = { table: null, players: [], hands: [], uyariGorulen: -1 };
+  const durum = { table: null, players: [], hands: [], hamEller: [], onayIste: {}, uyariGorulen: -1 };
+  const ayarDinlenen = new Set();
   ekran(`<div class="yukleniyor">Yükleniyor…</div>`);
 
   const ciz = () => {
@@ -374,10 +378,26 @@ function masaEkrani(tid) {
   }, (e) => bildirim(hataYaz(e))));
   temizlik.push(onSnapshot(collection(db, "tables", tid, "players"), (s) => {
     durum.players = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // kayıtlı oyuncuların "puan onayı" ayarını izle
+    if (kullanici) durum.players.filter((p) => !p.guest && !ayarDinlenen.has(p.id)).forEach((p) => {
+      ayarDinlenen.add(p.id);
+      temizlik.push(onSnapshot(doc(db, "users", p.id), (u) => {
+        durum.onayIste[p.id] = u.data()?.onayIste !== false;
+      }, () => {}));
+    });
     ciz();
   }));
   temizlik.push(onSnapshot(query(collection(db, "tables", tid, "hands"), orderBy("no")), (s) => {
-    durum.hands = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const onceki = new Map(durum.hamEller.map((h) => [h.id, h.durum]));
+    durum.hamEller = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    durum.hands = durum.hamEller.map((h) => ({ h, sk: etkinSkor(h) })).filter((x) => x.sk).map((x) => ({ ...x.h, scores: x.sk }));
+    // yöneticiye ret bildirimi
+    if (kullanici && durum.table?.adminUid === kullanici.uid && onceki.size) {
+      durum.hamEller.filter((h) => h.durum === "red" && onceki.get(h.id) === "bekliyor").forEach((h) => {
+        const kim = durum.players.find((p) => p.id === h.reddeden)?.name?.split(" ")[0] || "Bir oyuncu";
+        bildirim(`${kim} ${h.islem === "ekle" ? "yeni eli" : h.islem === "sil" ? "silmeyi" : "değişikliği"} reddetti.`);
+      });
+    }
     ciz();
   }));
   // izleyen oyuncu, yönetici kayboldu mu diye ara ara baksın
@@ -550,6 +570,7 @@ function canliTabela(tid, durum, yonetici) {
       <a href="#/" class="geri">‹</a><span class="logo">${esc(t.gameName)}</span>
       ${yonetici ? `<button class="menu" data-menu aria-label="Menü">⋮</button>` : `<span class="canli">● canlı</span>`}
     </div>
+    ${onayAlani(durum, units, yonetici)}
     ${yoneticiKayip ? `<section class="kart uyari">Yönetici 2 dakikadır görünmüyor. <button class="btn" data-devral>Yöneticiliği al</button></section>` : ""}
     <section class="tabela-kap">
       <table class="tabela">
@@ -571,6 +592,7 @@ function canliTabela(tid, durum, yonetici) {
       </div>
       <p class="kucuk orta">Eski bir eli düzeltmek için satırına dokun.</p>` : `<div class="banner-yeri" data-reklam="canli"></div>`}`);
 
+  onayBagla(tid, durum);
   if (!yonetici) {
     $app.querySelector("[data-devral]")?.addEventListener("click", () => {
       updateDoc(doc(db, "tables", tid), { adminUid: kullanici.uid, adminName: kullanici.displayName || "Oyuncu", adminSeenAt: serverTimestamp() })
@@ -582,7 +604,7 @@ function canliTabela(tid, durum, yonetici) {
   $app.querySelectorAll("[data-el]").forEach((r) => r.onclick = () => elGirisi(tid, durum, units, durum.hands.find((h) => h.id === r.dataset.el)));
   $app.querySelector("[data-geri]").onclick = () => {
     const son = durum.hands[durum.hands.length - 1];
-    if (son && confirm(`${durum.hands.length}. el silinsin mi?`)) deleteDoc(doc(db, "tables", tid, "hands", son.id)).catch((e) => bildirim(hataYaz(e)));
+    if (son && confirm(`${durum.hands.length}. el silinsin mi?`)) elSil(tid, durum, son).catch((e) => bildirim(hataYaz(e)));
   };
   $app.querySelector("[data-bitir2]")?.addEventListener("click", () => oyunuBitir(tid, durum));
   $app.querySelector("[data-menu]").onclick = () => modalAc(`
@@ -598,7 +620,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21b" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21c" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
@@ -627,6 +649,7 @@ function tavlaEkrani(tid, durum, yonetici) {
       <a href="#/" class="geri">‹</a><span class="logo">Tavla</span>
       ${yonetici ? `<button class="menu" data-menu aria-label="Menü">⋮</button>` : `<span class="canli">● canlı</span>`}
     </div>
+    ${onayAlani(durum, units, yonetici)}
     ${yoneticiKayip ? `<section class="kart uyari">Yönetici 2 dakikadır görünmüyor. <button class="btn" data-devral>Yöneticiliği al</button></section>` : ""}
     <section class="tavla">
       ${kutu(ust)}
@@ -636,6 +659,7 @@ function tavlaEkrani(tid, durum, yonetici) {
     ${yonetici ? `<p class="kucuk orta">Eli alanın artısına bas. Mars için iki kez bas.</p>
       <button class="btn ana buyuk" data-bitir>Oyunu bitir</button>` : `<div class="banner-yeri" data-reklam="canli"></div>`}`);
 
+  onayBagla(tid, durum);
   if (!yonetici) {
     $app.querySelector("[data-devral]")?.addEventListener("click", () => {
       updateDoc(doc(db, "tables", tid), { adminUid: kullanici.uid, adminName: kullanici.displayName || "Oyuncu", adminSeenAt: serverTimestamp() })
@@ -646,12 +670,11 @@ function tavlaEkrani(tid, durum, yonetici) {
   $app.querySelectorAll("[data-arti]").forEach((b) => b.onclick = () => {
     const scores = {};
     units.forEach((u) => { scores[u.id] = u.id === b.dataset.arti ? 1 : 0; });
-    const no = durum.hands.reduce((m, h) => Math.max(m, h.no || 0), 0) + 1;
-    addDoc(collection(db, "tables", tid, "hands"), { no, scores, by: kullanici.uid, at: serverTimestamp() }).catch((e) => bildirim(hataYaz(e)));
+    elEkle(tid, durum, scores).catch((e) => bildirim(hataYaz(e)));
   });
   $app.querySelectorAll("[data-eksi]").forEach((b) => b.onclick = () => {
-    const son = [...durum.hands].reverse().find((h) => Number(h.scores?.[b.dataset.eksi]) > 0);
-    if (son) deleteDoc(doc(db, "tables", tid, "hands", son.id)).catch((e) => bildirim(hataYaz(e)));
+    const son = [...durum.hands].reverse().find((h) => Number(h.scores?.[b.dataset.eksi]) > 0 && !(h.durum === "bekliyor" && h.islem === "sil"));
+    if (son) elSil(tid, durum, son).catch((e) => bildirim(hataYaz(e)));
   });
   $app.querySelector("[data-bitir]").onclick = () => oyunuBitir(tid, durum);
   $app.querySelector("[data-menu]").onclick = () => modalAc(`
@@ -659,6 +682,97 @@ function tavlaEkrani(tid, durum, yonetici) {
       <button class="btn ince" data-kapat>Kapat</button>`, (m) => {
     m.querySelector("[data-devret]").onclick = () => yoneticiDevret(tid, durum);
     m.querySelector("[data-kapat]").onclick = modalKapat;
+  });
+}
+
+// ---------- puan onayı ----------
+// Onay verecekler: masada oynayan, Google ile girmiş, yönetici olmayan ve ayarı açık oyuncular.
+function onaycilar(durum) {
+  const t = durum.table;
+  return birimler(t, durum.players).flatMap((u) => u.uyeler)
+    .filter((p) => !p.guest && p.id !== t.adminUid && (t.playerUids || []).includes(p.id) && durum.onayIste[p.id] !== false)
+    .map((p) => p.id);
+}
+
+function elEkle(tid, durum, scores) {
+  const no = durum.hamEller.reduce((m, h) => Math.max(m, h.no || 0), 0) + 1;
+  const onay = onaycilar(durum);
+  const veri = { no, scores, by: kullanici.uid, at: serverTimestamp() };
+  if (onay.length) Object.assign(veri, { islem: "ekle", durum: "bekliyor", onaylayacaklar: onay, reddeden: null });
+  return addDoc(collection(db, "tables", tid, "hands"), veri);
+}
+
+function elDegistir(tid, durum, el, scores) {
+  const onay = onaycilar(durum);
+  const ref = doc(db, "tables", tid, "hands", el.id);
+  if (!onay.length) return updateDoc(ref, { scores, by: kullanici.uid, at: serverTimestamp(), durum: "onay", islem: "degistir", onaylayacaklar: [] });
+  // el, o an geçerli sayılarla gelir; reddedilirse bu sayılar kalır
+  return updateDoc(ref, { eskiScores: el.scores, scores, by: kullanici.uid, at: serverTimestamp(), islem: "degistir", durum: "bekliyor", onaylayacaklar: onay, reddeden: null });
+}
+
+function elSil(tid, durum, el) {
+  const ham = durum.hamEller.find((h) => h.id === el.id) || el;
+  const ref = doc(db, "tables", tid, "hands", el.id);
+  const onay = onaycilar(durum);
+  if (!onay.length || (ham.islem === "ekle" && ham.durum !== "onay")) return deleteDoc(ref);
+  return updateDoc(ref, { scores: el.scores, islem: "sil", durum: "bekliyor", onaylayacaklar: onay, reddeden: null });
+}
+
+function onayMetni(h, units, sira) {
+  const yaz = (sk) => units.map((u) => `${esc(u.ad.split(" ")[0])} ${Number(sk?.[u.id]) || 0}`).join(", ");
+  if (h.islem === "ekle") return `Yeni el: ${yaz(h.scores)}`;
+  if (h.islem === "sil") return `${sira}. eli silmek istiyor (${yaz(h.scores)})`;
+  return `${sira}. eli değiştirdi: ${yaz(h.eskiScores)} → ${yaz(h.scores)}`;
+}
+
+function onayAlani(durum, units, yonetici) {
+  const bekleyen = durum.hamEller.filter((h) => h.durum === "bekliyor");
+  if (!bekleyen.length) return "";
+  const sira = (h) => durum.hamEller.indexOf(h) + 1;
+  const benden = kullanici && bekleyen.find((h) => (h.onaylayacaklar || []).includes(kullanici.uid));
+  if (benden) {
+    return `<section class="kart onay-kart">
+      <p><strong>${esc((durum.table.adminName || "Yönetici").split(" ")[0])}</strong> puanı değiştirdi. ${onayMetni(benden, units, sira(benden))}</p>
+      <div class="satir">
+        <button class="btn" data-red="${benden.id}">Reddet</button>
+        <button class="btn ana" data-kabul="${benden.id}">Kabul et</button>
+      </div>
+    </section>`;
+  }
+  const kimler = [...new Set(bekleyen.flatMap((h) => h.onaylayacaklar || []))]
+    .map((id) => durum.players.find((p) => p.id === id)?.name?.split(" ")[0]).filter(Boolean).join(", ");
+  return `<p class="kucuk orta onay-not">${bekleyen.length} değişiklik onay bekliyor${kimler ? ` (${esc(kimler)})` : ""}. Onaylanana kadar puana sayılmaz.</p>`;
+}
+
+function onayBagla(tid, durum) {
+  const ver = async (id, kabul) => {
+    const h = durum.hamEller.find((x) => x.id === id);
+    if (!h) return;
+    const kalan = (h.onaylayacaklar || []).filter((u) => u !== kullanici.uid);
+    const veri = { onaylayacaklar: kalan };
+    if (!kabul) Object.assign(veri, { durum: "red", reddeden: kullanici.uid });
+    else veri.durum = kalan.length ? "bekliyor" : (h.islem === "sil" ? "silindi" : "onay");
+    try { await updateDoc(doc(db, "tables", tid, "hands", id), veri); } catch (e) { bildirim(hataYaz(e)); }
+  };
+  $app.querySelector("[data-kabul]")?.addEventListener("click", (e) => ver(e.currentTarget.dataset.kabul, true));
+  $app.querySelector("[data-red]")?.addEventListener("click", (e) => ver(e.currentTarget.dataset.red, false));
+}
+
+function ayarlarAc() {
+  modalAc(`<h2>Ayarlar</h2>
+    <label class="ayar-satir"><input type="checkbox" id="ayar-onay" checked disabled>
+      <span>Yönetici puanı değiştirince onayımı iste<em class="kucuk">Açıkken yöneticinin yazdığı, değiştirdiği ya da sildiği el sen kabul edene kadar puana sayılmaz.</em></span></label>
+    <button class="btn ince" data-kapat>Kapat</button>`, async (m) => {
+    m.querySelector("[data-kapat]").onclick = modalKapat;
+    const $c = m.querySelector("#ayar-onay");
+    try {
+      const u = await getDoc(doc(db, "users", kullanici.uid));
+      $c.checked = u.data()?.onayIste !== false;
+      $c.disabled = false;
+    } catch (e) { bildirim(hataYaz(e)); }
+    $c.onchange = () => setDoc(doc(db, "users", kullanici.uid), { onayIste: $c.checked }, { merge: true })
+      .then(() => bildirim($c.checked ? "Puan onayı açık." : "Puan onayı kapalı."))
+      .catch((e) => { bildirim(hataYaz(e)); $c.checked = !$c.checked; });
   });
 }
 
@@ -690,7 +804,7 @@ function elGirisi(tid, durum, units, el) {
     m.querySelector("[data-vazgec]")?.addEventListener("click", modalKapat);
     m.querySelector("[data-sil]")?.addEventListener("click", () => {
       if (!confirm("Bu el silinsin mi?")) return;
-      deleteDoc(doc(db, "tables", tid, "hands", el.id)).then(modalKapat).catch((e) => bildirim(hataYaz(e)));
+      elSil(tid, durum, el).then(modalKapat).catch((e) => bildirim(hataYaz(e)));
     });
     $f.onsubmit = async (e) => {
       e.preventDefault();
@@ -706,10 +820,9 @@ function elGirisi(tid, durum, units, el) {
       btn.disabled = true;
       try {
         if (el) {
-          await updateDoc(doc(db, "tables", tid, "hands", el.id), { scores, by: kullanici.uid, at: serverTimestamp() });
+          await elDegistir(tid, durum, el, scores);
         } else {
-          const no = durum.hands.reduce((m, h) => Math.max(m, h.no || 0), 0) + 1;
-          await addDoc(collection(db, "tables", tid, "hands"), { no, scores, by: kullanici.uid, at: serverTimestamp() });
+          await elEkle(tid, durum, scores);
         }
         modalKapat();
       } catch (err) { bildirim(hataYaz(err)); btn.disabled = false; }
@@ -737,7 +850,8 @@ function yoneticiDevret(tid, durum) {
 }
 
 async function oyunuBitir(tid, durum) {
-  if (!confirm("Oyun bitirilsin mi? Bundan sonra el girilemez.")) return;
+  const bekleyen = durum.hamEller.some((h) => h.durum === "bekliyor");
+  if (!confirm(`Oyun bitirilsin mi? Bundan sonra el girilemez.${bekleyen ? " Onay bekleyen değişiklikler sayılmayacak." : ""}`)) return;
   const t = durum.table;
   const units = birimler(t, durum.players);
   const totals = toplamlar(t, units, durum.hands);

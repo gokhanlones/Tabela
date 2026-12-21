@@ -258,3 +258,12 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
 }
 .yanmenu-panel > a:active, .yanmenu-panel > button:not(.btn):active { background: var(--yesil-acik); }
 .yanmenu-alt { margin-top: auto; padding: 8px 6px 0; }
+
+/* Puan onayı */
+.onay-kart { border: 2px solid var(--altin); }
+.onay-kart p { margin-top: 0; }
+.onay-kart .satir .btn { margin: 0; }
+.onay-not { margin: 6px 0; }
+.ayar-satir { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0 12px; font-weight: 600; }
+.ayar-satir input { width: 24px; height: 24px; flex: none; margin-top: 2px; }
+.ayar-satir em { display: block; font-style: normal; font-weight: 400; margin-top: 4px; }

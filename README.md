@@ -34,4 +34,4 @@ Uygulamada oyun kuralı yok: kağıt tabela gibi çalışır. Oyuncunun puanı =
 
 ## Sürüm numarası
 
-`index.html` ve `js/*.js` içindeki dosya adreslerinin sonunda `?v=21b` gibi bir sürüm var. Her değişiklikte bu değer hepsinde birlikte artırılır; böylece telefonlar eski dosyayı önbellekten getirmez.
+`index.html` ve `js/*.js` içindeki dosya adreslerinin sonunda `?v=21c` gibi bir sürüm var. Her değişiklikte bu değer hepsinde birlikte artırılır; böylece telefonlar eski dosyayı önbellekten getirmez.
