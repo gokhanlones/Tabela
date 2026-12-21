@@ -292,3 +292,7 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
 .giris-alt { width: 100%; max-width: 380px; margin-top: auto; padding-top: 8px; }
 .giris-alt .btn.google { min-height: 54px; font-size: 1.05rem; border: 0; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
 .giris-not { margin: 6px 0 0; font-size: .82rem; color: #a9cdb9; }
+
+/* Maç detayı */
+.tabela.detay td small { display: block; font-size: .72rem; color: var(--ikincil); font-weight: 400; }
+.tabela.detay .sol { text-align: left; }
