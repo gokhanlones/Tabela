@@ -193,3 +193,7 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
 }
 .tavla-btn.arti { background: var(--yesil); border-color: var(--yesil); color: #fff; }
 .tavla-btn:disabled { opacity: .35; }
+
+/* Sonuç önizleme */
+.onizleme { text-align: center; }
+.onizleme img { width: 100%; max-width: 320px; max-height: 62vh; object-fit: contain; border-radius: 12px; box-shadow: var(--golge); }

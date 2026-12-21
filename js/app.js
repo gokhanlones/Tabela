@@ -723,34 +723,39 @@ function rapor(tid, durum) {
       <div><span>En iyi el</span><strong>${esc(enIyi.u.ad)}</strong><em>${enIyi.i + 1}. el · ${enIyi.v}</em></div>
       <div><span>En çok batan</span><strong>${esc(enKotu.u.ad)}</strong><em>${enKotu.i + 1}. el · ${enKotu.v}</em></div>
     </section>` : ""}
-    <button class="btn ana buyuk" data-paylas>Sonucu paylaş</button>
+    <button class="btn ana buyuk" data-gor>Sonucu gör</button>
     ${kurulumOlayi ? `<button class="btn ince" data-kur>Ana ekrana ekle</button>` : ""}
     <div class="banner-yeri" data-reklam="rapor"></div>`);
   $app.querySelector("[data-kur]")?.addEventListener("click", kurulumGoster);
-  $app.querySelector("[data-paylas]").onclick = () => modalAc(`
-      <h2>Paylaşım resmi</h2>
-      <button class="btn" data-bicim="hikaye">Hikâye (dikey)</button>
-      <button class="btn" data-bicim="kare">Kare</button>
-      <button class="btn ince" data-kapat>Vazgeç</button>`, (m) => {
-    m.querySelector("[data-kapat]").onclick = modalKapat;
-    m.querySelectorAll("[data-bicim]").forEach((b) => b.onclick = async () => {
-      b.disabled = true;
-      b.textContent = "Hazırlanıyor…";
-      try {
-        const blob = await resimUret({
-          oyunAdi: t.gameName,
-          tarih: tarihYaz(t.finishedAt),
-          elSayisi: durum.hands.length,
-          tavla,
-          site: siteAdi(),
-          sonuc: sira.map((u) => ({ ad: u.ad, puan: totals[u.id], foto: u.uyeler.length === 1 ? u.uyeler[0].photo : "" })),
-        }, b.dataset.bicim);
-        const r = await paylas(blob, `tabela-${t.gameType}.png`);
-        if (r === "indirildi") bildirim("Resim indirildi.");
-        modalKapat();
-      } catch (e) { bildirim(hataYaz(e)); modalKapat(); }
+  // Sonucu gör: dikey paylaşım resmi önizlenir, altında Paylaş düğmesi
+  $app.querySelector("[data-gor]").onclick = async () => {
+    modalAc(`<div class="onizleme"><div class="yukleniyor">Hazırlanıyor…</div></div>
+      <button class="btn ana buyuk" data-paylas disabled>Paylaş</button>
+      <button class="btn ince" data-kapat>Kapat</button>`, (m) => {
+      m.querySelector("[data-kapat]").onclick = modalKapat;
     });
-  });
+    let blob;
+    try {
+      blob = await resimUret({
+        oyunAdi: t.gameName,
+        tarih: tarihYaz(t.finishedAt),
+        elSayisi: durum.hands.length,
+        tavla,
+        site: siteAdi(),
+        sonuc: sira.map((u) => ({ ad: u.ad, puan: totals[u.id], foto: u.uyeler.length === 1 ? u.uyeler[0].photo : "" })),
+      }, "hikaye");
+    } catch (e) { bildirim(hataYaz(e)); return modalKapat(); }
+    const $on = $modal.querySelector(".onizleme");
+    if (!$on) return; // pencere kapatıldı
+    const url = URL.createObjectURL(blob);
+    $on.innerHTML = `<img src="${url}" alt="Oyun sonucu">`;
+    const $p = $modal.querySelector("[data-paylas]");
+    $p.disabled = false;
+    $p.onclick = async () => {
+      const r = await paylas(blob, `tabela-${t.gameType}.png`);
+      if (r === "indirildi") bildirim("Resim indirildi.");
+    };
+  };
 }
 
 function grafik(t, units, hands) {
