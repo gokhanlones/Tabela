@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21a";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi } from "./games.js?v=21a";
-import { resimUret, paylas } from "./share.js?v=21a";
+} from "./fb.js?v=21b";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi } from "./games.js?v=21b";
+import { resimUret, paylas } from "./share.js?v=21b";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -110,11 +110,12 @@ function uygulamaIciUyari() {
 
 // ---------- yönlendirme ----------
 function yonlendir() {
+  if (!acilisBitti) return; // açılış ekranı duruyor
   temizle();
   modalKapat();
+  kabukGuncelle();
   if (ayarEksik) return ayarEksikEkrani();
   if (uygulamaIciTarayici()) return uygulamaIciUyari();
-  if (!oturumHazir) return ekran(`<div class="yukleniyor">Yükleniyor…</div>`);
 
   const parca = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const [yol, a, b] = parca;
@@ -123,6 +124,89 @@ function yonlendir() {
   if (yol === "k" && a && b) return katilEkrani(a, b);
   if (yol === "gecmis") return gecmisEkrani();
   return anaEkran();
+}
+
+// ---------- açılış ekranı: internet ve oturum kontrolü ----------
+let acilisBitti = false;
+const acilisBaslangic = Date.now();
+
+async function internetVarMi() {
+  if (!navigator.onLine) return false;
+  try {
+    const ctrl = new AbortController();
+    const zaman = setTimeout(() => ctrl.abort(), 6000);
+    const r = await fetch(`manifest.webmanifest?k=${Date.now()}`, { cache: "no-store", signal: ctrl.signal });
+    clearTimeout(zaman);
+    return r.ok;
+  } catch { return false; }
+}
+
+async function acilisKontrol() {
+  const $durum = document.getElementById("acilis-durum");
+  if ($durum) $durum.textContent = "Bağlantı kontrol ediliyor…";
+  if (!(await internetVarMi())) {
+    if ($durum) $durum.innerHTML = `İnternet bağlantısı yok.<br><button class="btn" id="acilis-tekrar">Tekrar dene</button>`;
+    document.getElementById("acilis-tekrar")?.addEventListener("click", acilisKontrol);
+    return;
+  }
+  if ($durum) $durum.textContent = "Giriş kontrol ediliyor…";
+  if (!oturumHazir) return; // oturum cevabı gelince yeniden çağrılır
+  const kalan = 900 - (Date.now() - acilisBaslangic); // yazı bir an da olsa görünsün
+  if (kalan > 0) await new Promise((r) => setTimeout(r, kalan));
+  if (acilisBitti) return;
+  acilisBitti = true;
+  document.getElementById("acilis")?.remove();
+  yonlendir();
+}
+window.addEventListener("online", () => { if (!acilisBitti) acilisKontrol(); else bildirim("İnternet bağlantısı geri geldi."); });
+window.addEventListener("offline", () => { if (acilisBitti) bildirim("İnternet bağlantısı koptu. Puanlar bağlantı gelince kaydedilir."); });
+
+// ---------- üst bar, yan menü, alt bar ----------
+const ikon = {
+  ev: `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
+  arti: `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+  gecmis: `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+  cikis: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  indir: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+};
+
+function kabukGuncelle() {
+  const $ust = document.getElementById("ustbar");
+  const $alt = document.getElementById("altbar");
+  $ust.hidden = false;
+  document.getElementById("ust-kisi").innerHTML = kullanici ? avatar(kullanici.photoURL, kullanici.displayName, "kucuk") : "";
+  $alt.hidden = !kullanici;
+  document.body.classList.toggle("altbarli", !!kullanici);
+  const yol = location.hash.replace(/^#\/?/, "").split("/")[0] || "ana";
+  $alt.querySelectorAll("[data-yol]").forEach((a) => a.classList.toggle("aktif", a.dataset.yol === yol));
+}
+
+function yanMenuAc() {
+  const $m = document.getElementById("yanmenu");
+  $m.innerHTML = `
+    <div class="yanmenu-panel" role="dialog" aria-label="Menü">
+      <div class="yanmenu-kisi">
+        ${kullanici ? `${avatar(kullanici.photoURL, kullanici.displayName)}<span>${esc(kullanici.displayName || "")}</span>` : `<span class="logo">TABELA</span>`}
+      </div>
+      ${kullanici ? `
+        <a href="#/" data-kapat>${ikon.ev} Ana sayfa</a>
+        <a href="#/yeni" data-kapat>${ikon.arti} Tabela aç</a>
+        <a href="#/gecmis" data-kapat>${ikon.gecmis} Geçmiş maçlarım</a>
+        ${kurulumOlayi ? `<button data-kur>${ikon.indir} Ana ekrana ekle</button>` : ""}
+        <button data-cikis>${ikon.cikis} Çıkış yap</button>` : girisButonu()}
+      <p class="kucuk yanmenu-alt">Masaya katılmak için yöneticinin ekranındaki QR'ı telefonunun kamerasıyla okut.</p>
+    </div>`;
+  $m.hidden = false;
+  requestAnimationFrame(() => $m.classList.add("acik"));
+  $m.onclick = (e) => { if (e.target === $m || e.target.closest("[data-kapat]")) yanMenuKapat(); };
+  $m.querySelector("[data-cikis]")?.addEventListener("click", async () => { yanMenuKapat(); await cikis(); git("#/"); });
+  $m.querySelector("[data-kur]")?.addEventListener("click", () => { yanMenuKapat(); kurulumGoster(); });
+  girisBagla($m);
+}
+function yanMenuKapat() {
+  const $m = document.getElementById("yanmenu");
+  $m.classList.remove("acik");
+  setTimeout(() => { $m.hidden = true; $m.innerHTML = ""; }, 200);
 }
 
 function ayarEksikEkrani() {
@@ -137,7 +221,6 @@ function ayarEksikEkrani() {
 async function anaEkran() {
   if (!kullanici) {
     ekran(`
-      <header class="ust"><span class="logo">TABELA</span></header>
       <section class="kart orta">
         <h1>Kağıt tabela yerine telefon</h1>
         <p>Okey, 101, batak, pişti, tavla… Puanı bir kişi yazar, masadaki herkes kendi telefonundan canlı izler. Oyun bitince sonucu tek resimle paylaşırsın.</p>
@@ -149,10 +232,6 @@ async function anaEkran() {
     return;
   }
   ekran(`
-    <header class="ust">
-      <span class="logo">TABELA</span>
-      <button class="kisi" data-menu>${avatar(kullanici.photoURL, kullanici.displayName, "kucuk")}</button>
-    </header>
     <section class="kart">
       <p class="selam">Merhaba ${esc((kullanici.displayName || "").split(" ")[0])}</p>
       <button class="btn ana buyuk" data-yeni>+ Tabela aç</button>
@@ -165,13 +244,6 @@ async function anaEkran() {
     ${kurulumOlayi ? `<button class="btn ince" data-kur>Ana ekrana ekle</button>` : ""}
     <div class="banner-yeri" data-reklam="ana"></div>`);
   $app.querySelector("[data-yeni]").onclick = () => git("#/yeni");
-  $app.querySelector("[data-menu]").onclick = () => modalAc(`
-      <p>${esc(kullanici.displayName)}</p>
-      <button class="btn" data-cikis>Çıkış yap</button>
-      <button class="btn ince" data-kapat>Kapat</button>`, (m) => {
-    m.querySelector("[data-cikis]").onclick = async () => { await cikis(); modalKapat(); };
-    m.querySelector("[data-kapat]").onclick = modalKapat;
-  });
   $app.querySelector("[data-kur]")?.addEventListener("click", kurulumGoster);
   try {
     const maclar = await benimMaclarim();
@@ -195,7 +267,7 @@ async function kurulumGoster() {
 function yeniEkrani() {
   if (!kullanici) return git("#/");
   ekran(`
-    <header class="ust"><a href="#/" class="geri">‹</a><span class="logo">Oyun seç</span></header>
+    <div class="sayfa-baslik"><a href="#/" class="geri">‹</a><span class="logo">Oyun seç</span></div>
     <section class="oyunlar">
       ${OYUNLAR.map((o) => `<button class="oyun-kart" data-oyun="${o.id}"><strong>${esc(o.ad)}</strong><span>${esc(o.aciklama)}</span></button>`).join("")}
     </section>`);
@@ -214,7 +286,7 @@ function yeniEkrani() {
 function ayarEkrani(oyunId) {
   const o = oyunBul(oyunId);
   ekran(`
-    <header class="ust"><a href="#/yeni" class="geri">‹</a><span class="logo">${esc(o.ad)}</span></header>
+    <div class="sayfa-baslik"><a href="#/yeni" class="geri">‹</a><span class="logo">${esc(o.ad)}</span></div>
     <form class="kart form" id="ayar">
       <p class="kucuk">Hazır ayarlar sadece öneri. Sizin masada nasıl oynanıyorsa öyle düzelt.</p>
       <label>Başlangıç puanı<input name="startScore" type="text" inputmode="numeric" value="${o.startScore}"></label>
@@ -350,7 +422,7 @@ function lobiYonetici(tid, durum) {
   const ilk = !document.getElementById("qr");
   if (ilk) {
     ekran(`
-      <header class="ust"><a href="#/" class="geri">‹</a><span class="logo">${esc(t.gameName)}</span></header>
+      <div class="sayfa-baslik"><a href="#/" class="geri">‹</a><span class="logo">${esc(t.gameName)}</span></div>
       <section class="kart orta">
         <div id="qr" class="qr"><div class="yukleniyor">QR hazırlanıyor…</div></div>
         <p class="kucuk">Oyuncular bu QR'ı telefonlarının kamerasıyla okutsun. QR her 30 saniyede yenilenir, ekran görüntüsü kısa sürede geçersiz olur.</p>
@@ -454,7 +526,7 @@ async function baslat(tid, durum) {
 function lobiOyuncu(tid, durum) {
   const t = durum.table;
   ekran(`
-    <header class="ust"><a href="#/" class="geri">‹</a><span class="logo">${esc(t.gameName)}</span></header>
+    <div class="sayfa-baslik"><a href="#/" class="geri">‹</a><span class="logo">${esc(t.gameName)}</span></div>
     <section class="kart orta">
       <p>${esc(t.adminName || "Yönetici")} oyunu başlatınca tabela burada açılacak.</p>
       <div class="bekle"></div>
@@ -474,10 +546,10 @@ function canliTabela(tid, durum, yonetici) {
   const yoneticiKayip = !yonetici && benOyuncuyum && Date.now() - ms(t.adminSeenAt) > DEVRALMA_MS && ms(t.adminSeenAt) > 0;
 
   ekran(`
-    <header class="ust">
+    <div class="sayfa-baslik">
       <a href="#/" class="geri">‹</a><span class="logo">${esc(t.gameName)}</span>
       ${yonetici ? `<button class="menu" data-menu aria-label="Menü">⋮</button>` : `<span class="canli">● canlı</span>`}
-    </header>
+    </div>
     ${yoneticiKayip ? `<section class="kart uyari">Yönetici 2 dakikadır görünmüyor. <button class="btn" data-devral>Yöneticiliği al</button></section>` : ""}
     <section class="tabela-kap">
       <table class="tabela">
@@ -526,7 +598,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21a" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21b" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
@@ -551,10 +623,10 @@ function tavlaEkrani(tid, durum, yonetici) {
     </div>`;
 
   ekran(`
-    <header class="ust">
+    <div class="sayfa-baslik">
       <a href="#/" class="geri">‹</a><span class="logo">Tavla</span>
       ${yonetici ? `<button class="menu" data-menu aria-label="Menü">⋮</button>` : `<span class="canli">● canlı</span>`}
-    </header>
+    </div>
     ${yoneticiKayip ? `<section class="kart uyari">Yönetici 2 dakikadır görünmüyor. <button class="btn" data-devral>Yöneticiliği al</button></section>` : ""}
     <section class="tavla">
       ${kutu(ust)}
@@ -708,7 +780,7 @@ function rapor(tid, durum) {
   }));
 
   ekran(`
-    <header class="ust"><a href="#/" class="geri">‹</a><span class="logo">${esc(t.gameName)}</span></header>
+    <div class="sayfa-baslik"><a href="#/" class="geri">‹</a><span class="logo">${esc(t.gameName)}</span></div>
     <section class="kart orta galip">
       ${galipler.flatMap((u) => u.uyeler).map((p) => avatar(p.photo, p.name, "buyuk")).join("")}
       <h1>${esc(galipler.map((u) => u.ad).join(" & "))}</h1>
@@ -855,7 +927,7 @@ function macSatiri(t) {
 
 async function gecmisEkrani() {
   if (!kullanici) return git("#/");
-  ekran(`<header class="ust"><a href="#/" class="geri">‹</a><span class="logo">Geçmiş</span></header><div class="yukleniyor">Yükleniyor…</div>`);
+  ekran(`<div class="sayfa-baslik"><a href="#/" class="geri">‹</a><span class="logo">Geçmiş</span></div><div class="yukleniyor">Yükleniyor…</div>`);
   let maclar, acikKadar = 0;
   try {
     maclar = await benimMaclarim();
@@ -875,7 +947,7 @@ async function gecmisEkrani() {
   const kilitli = acik ? 0 : Math.max(0, maclar.length - UCRETSIZ_MAC);
 
   ekran(`
-    <header class="ust"><a href="#/" class="geri">‹</a><span class="logo">Geçmiş</span></header>
+    <div class="sayfa-baslik"><a href="#/" class="geri">‹</a><span class="logo">Geçmiş</span></div>
     <section class="kart">
       <h2>Galibiyet oranı</h2>
       ${Object.keys(stat).length ? `<ul class="istatistik">${Object.entries(stat).map(([ad, s]) => `
@@ -901,7 +973,9 @@ async function gecmisEkrani() {
 }
 
 // ---------- başlat ----------
-window.addEventListener("hashchange", yonlendir);
+window.addEventListener("hashchange", () => { yanMenuKapat(); yonlendir(); });
+document.getElementById("hamburger").addEventListener("click", yanMenuAc);
+document.getElementById("ust-kisi").addEventListener("click", yanMenuAc);
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); kurulumOlayi = e; });
 
 let oncekiUid;
@@ -909,6 +983,7 @@ oturumDinle((u) => {
   kullanici = u;
   const ilk = !oturumHazir;
   oturumHazir = true;
-  if (ilk || oncekiUid !== u?.uid) yonlendir();
+  if (ilk) acilisKontrol();
+  else if (oncekiUid !== u?.uid) yonlendir();
   oncekiUid = u?.uid;
 });
