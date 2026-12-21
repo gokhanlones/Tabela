@@ -31,3 +31,7 @@ Uygulamada oyun kuralı yok: kağıt tabela gibi çalışır. Oyuncunun puanı =
 - `tables/{tableId}/players/{id}`: oyuncular (misafirler `g_` ile başlar)
 - `tables/{tableId}/hands/{handId}`: her elin sayıları
 - `tables/{tableId}/private/join`: 30 saniyede bir yenilenen QR anahtarı (sadece yönetici okur)
+
+## Sürüm numarası
+
+`index.html` ve `js/*.js` içindeki dosya adreslerinin sonunda `?v=21a` gibi bir sürüm var. Her değişiklikte bu değer hepsinde birlikte artırılır; böylece telefonlar eski dosyayı önbellekten getirmez.
