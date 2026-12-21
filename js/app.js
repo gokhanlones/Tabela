@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21j";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21j";
-import { resimUret, paylas } from "./share.js?v=21j";
+} from "./fb.js?v=21k";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21k";
+import { resimUret, paylas } from "./share.js?v=21k";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -169,6 +169,7 @@ const ikon = {
   gecmis: `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
   cikis: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   ayar: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+  davet: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5M19 8v6M16 11h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
   indir: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 };
 
@@ -194,6 +195,7 @@ function yanMenuAc() {
         <a href="#/" data-kapat>${ikon.ev} Ana sayfa</a>
         <a href="#/yeni" data-kapat>${ikon.arti} Tabela aç</a>
         <a href="#/gecmis" data-kapat>${ikon.gecmis} Geçmiş maçlarım</a>
+        <button data-davet>${ikon.davet} Arkadaşını davet et</button>
         <button data-ayarlar>${ikon.ayar} Ayarlar</button>
         ${kurulumOlayi ? `<button data-kur>${ikon.indir} Ana ekrana ekle</button>` : ""}
         <button data-cikis>${ikon.cikis} Çıkış yap</button>` : girisButonu()}
@@ -205,8 +207,27 @@ function yanMenuAc() {
   $m.querySelector("[data-cikis]")?.addEventListener("click", async () => { yanMenuKapat(); await cikis(); git("#/"); });
   $m.querySelector("[data-kur]")?.addEventListener("click", () => { yanMenuKapat(); kurulumGoster(); });
   $m.querySelector("[data-ayarlar]")?.addEventListener("click", () => { yanMenuKapat(); ayarlarAc(); });
+  $m.querySelector("[data-davet]")?.addEventListener("click", () => { yanMenuKapat(); arkadasDavet(); });
   girisBagla($m);
 }
+// Arkadaşını davet et: telefonun paylaş penceresiyle uygulamanın adresini gönderir.
+// Masaya katılma yine sadece QR ile; bu bağlantı yalnızca uygulamayı açar.
+async function arkadasDavet() {
+  const url = `${location.origin}${location.pathname.replace(/index\.html$/, "")}`;
+  const metin = "Okey, 101, batak, pişti, tavla… Kağıt tabela yerine Tabela'yı kullanıyoruz, sen de gel:";
+  try {
+    if (navigator.share) return await navigator.share({ title: "Tabela", text: metin, url });
+  } catch (e) {
+    if (e?.name === "AbortError") return; // paylaşım penceresi kapatıldı
+  }
+  try {
+    await navigator.clipboard.writeText(`${metin} ${url}`);
+    bildirim("Davet bağlantısı kopyalandı, istediğin yere yapıştırabilirsin.");
+  } catch {
+    bildirim(url);
+  }
+}
+
 function yanMenuKapat() {
   const $m = document.getElementById("yanmenu");
   $m.classList.remove("acik");
@@ -708,7 +729,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21j" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21k" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
