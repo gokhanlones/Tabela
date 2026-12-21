@@ -293,3 +293,7 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
 /* Maç detayı */
 .tabela.detay td small { display: block; font-size: .72rem; color: var(--ikincil); font-weight: 400; }
 .tabela.detay .sol { text-align: left; }
+
+/* Yan yana düğmeler */
+.yan-yana { display: flex; gap: 10px; }
+.yan-yana .btn { flex: 1; margin: 8px 0; }

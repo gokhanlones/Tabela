@@ -924,8 +924,10 @@ function rapor(tid, durum) {
       <div><span>En iyi el</span><strong>${esc(enIyi.u.ad)}</strong><em>${enIyi.i + 1}. el · ${enIyi.v}</em></div>
       <div><span>En çok batan</span><strong>${esc(enKotu.u.ad)}</strong><em>${enKotu.i + 1}. el · ${enKotu.v}</em></div>
     </section>` : ""}
-    <button class="btn ana buyuk" data-gor>Sonucu gör</button>
-    ${durum.hands.length ? `<a class="btn" href="#/mac/${tid}">Elleri gör</a>` : ""}
+    <div class="yan-yana">
+      <button class="btn ana buyuk" data-gor>Sonucu gör</button>
+      ${durum.hands.length ? `<a class="btn buyuk" href="#/mac/${tid}">Elleri gör</a>` : ""}
+    </div>
     ${kurulumOlayi ? `<button class="btn ince" data-kur>Ana ekrana ekle</button>` : ""}
     <div class="banner-yeri" data-reklam="rapor"></div>`);
   $app.querySelector("[data-kur]")?.addEventListener("click", kurulumGoster);
