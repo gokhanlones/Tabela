@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21d";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor } from "./games.js?v=21d";
-import { resimUret, paylas } from "./share.js?v=21d";
+} from "./fb.js?v=21e";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor } from "./games.js?v=21e";
+import { resimUret, paylas } from "./share.js?v=21e";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -267,7 +267,6 @@ function girisEkrani() {
         <span class="giris-logo">TABELA</span>
         <p class="giris-slogan">Oyunun puanını kağıtla değil, telefonla tut.</p>
       </div>
-      <img class="giris-resim" src="img/tavla.webp?v=21d" alt="" width="720" height="764" decoding="async">
       <div class="giris-oyunlar">${oyunlar.map((o) => `<span>${o}</span>`).join("")}</div>
       <ul class="giris-maddeler">
         ${madde(`<svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 20h16M7 16V9M12 16V5M17 16v-4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`, "Canlı tabela", "Biri yazar, masadaki herkes kendi telefonundan izler.")}
@@ -636,7 +635,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21d" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21e" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
