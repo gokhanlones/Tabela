@@ -35,6 +35,17 @@ export function birimler(table, players) {
   return oynayan.map((p) => ({ id: p.id, ad: p.name, uyeler: [p] }));
 }
 
+// Puan onayı: yönetici değişiklik yapınca diğer kayıtlı oyuncular kabul edene kadar
+// değişiklik sayılmaz. Bir elin o an geçerli sayıları (sayılmıyorsa null):
+export function etkinSkor(h) {
+  const d = h.durum, i = h.islem;
+  if (!d || d === "onay") return h.scores || {};
+  if (d === "silindi") return null;
+  if (i === "ekle") return null;                 // bekliyor ya da reddedildi
+  if (i === "degistir") return h.eskiScores || {}; // onaylanana kadar eski hali
+  return h.scores || {};                         // silme bekliyor ya da reddedildi
+}
+
 // Toplamlar her zaman ellerden hesaplanır (geri alınan el toplamı bozamaz).
 export function toplamlar(table, units, hands) {
   const start = Number(table.settings?.startScore) || 0;

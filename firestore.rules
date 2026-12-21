@@ -58,8 +58,28 @@ service cloud.firestore {
 
       match /hands/{hid} {
         allow read: if true;
-        allow write: if girisli() && request.auth.uid == masa(tid).adminUid
-                     && masa(tid).status == 'active';
+        allow create, delete: if elYoneticisi();
+        allow update: if elYoneticisi() || onayVer();
+
+        function elYoneticisi() {
+          return girisli() && request.auth.uid == masa(tid).adminUid && masa(tid).status == 'active';
+        }
+
+        // puan onayı: listede olan oyuncu yalnızca kendini listeden çıkarır,
+        // kabul ederse liste boşalınca el onaylanır (silme isteğiyse silinmiş sayılır), reddederse el reddedilir
+        function onayVer() {
+          let eski = resource.data;
+          let yeni = request.resource.data;
+          let kalan = eski.get('onaylayacaklar', []).removeAll([request.auth.uid]);
+          return girisli() && masa(tid).status == 'active'
+            && eski.get('durum', '') == 'bekliyor'
+            && request.auth.uid in eski.get('onaylayacaklar', [])
+            && yeni.diff(eski).affectedKeys().hasOnly(['onaylayacaklar', 'durum', 'reddeden'])
+            && yeni.onaylayacaklar == kalan
+            && ((yeni.durum == 'red' && yeni.reddeden == request.auth.uid)
+                || (yeni.get('reddeden', null) == eski.get('reddeden', null)
+                    && yeni.durum == (kalan.size() > 0 ? 'bekliyor' : (eski.get('islem', '') == 'sil' ? 'silindi' : 'onay'))));
+        }
       }
 
       match /private/{doc} {
