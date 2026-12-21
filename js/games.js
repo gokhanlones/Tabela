@@ -46,6 +46,16 @@ export function etkinSkor(h) {
   return h.scores || {};                         // silme bekliyor ya da reddedildi
 }
 
+// Bir eli kim aldı: o eldeki en iyi sayı tek bir birimdeyse o birim (beraberlikte kimse)
+export function elKazanani(table, units, h) {
+  const yuksek = (table.settings?.kazanan || "yuksek") === "yuksek";
+  const degerler = units.map((u) => ({ u, v: Number(h.scores?.[u.id]) || 0 }));
+  if (!degerler.length) return null;
+  const en = yuksek ? Math.max(...degerler.map((d) => d.v)) : Math.min(...degerler.map((d) => d.v));
+  const kazananlar = degerler.filter((d) => d.v === en);
+  return kazananlar.length === 1 ? kazananlar[0].u : null;
+}
+
 // Toplamlar her zaman ellerden hesaplanır (geri alınan el toplamı bozamaz).
 export function toplamlar(table, units, hands) {
   const start = Number(table.settings?.startScore) || 0;

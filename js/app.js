@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21e";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor } from "./games.js?v=21e";
-import { resimUret, paylas } from "./share.js?v=21e";
+} from "./fb.js?v=21f";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21f";
+import { resimUret, paylas } from "./share.js?v=21f";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -225,10 +225,10 @@ function ayarEksikEkrani() {
 async function anaEkran() {
   if (!kullanici) return girisEkrani();
   ekran(`
-    <section class="kart">
-      <p class="selam">Merhaba ${esc((kullanici.displayName || "").split(" ")[0])}</p>
-      <button class="btn ana buyuk" data-yeni>+ Tabela aç</button>
-      <p class="kucuk">Katılmak için yöneticinin ekranındaki QR'ı telefonunun kamerasıyla okut.</p>
+    <p class="selam">Merhaba ${esc((kullanici.displayName || "").split(" ")[0])}</p>
+    <section class="istatistik-izgara" id="istatistik">
+      ${["Günün şampiyonu", "Haftanın şampiyonu", "Ayın şampiyonu", "En fazla galibiyet", "En hızlı el", "En hızlı oyuncu"]
+        .map((b) => `<div class="ist-kart"><span>${b}</span><strong>…</strong></div>`).join("")}
     </section>
     <section class="kart">
       <div class="baslik-satir"><h2>Son maçlar</h2><a href="#/gecmis">Tümü</a></div>
@@ -236,17 +236,62 @@ async function anaEkran() {
     </section>
     ${kurulumOlayi ? `<button class="btn ince" data-kur>Ana ekrana ekle</button>` : ""}
     <div class="banner-yeri" data-reklam="ana"></div>`);
-  $app.querySelector("[data-yeni]").onclick = () => git("#/yeni");
   $app.querySelector("[data-kur]")?.addEventListener("click", kurulumGoster);
   try {
     const maclar = await benimMaclarim();
     const $son = document.getElementById("son-maclar");
     if (!$son) return;
     $son.innerHTML = maclar.length ? maclar.slice(0, 3).map(macSatiri).join("") : "Henüz bitmiş maç yok.";
+    const $ist = document.getElementById("istatistik");
+    if ($ist) $ist.innerHTML = istatistikKartlari(maclar);
   } catch (e) {
     const $son = document.getElementById("son-maclar");
     if ($son) $son.textContent = hataYaz(e);
   }
+}
+
+// Ana sayfa istatistikleri: oynadığın maçlardan (misafirsiz olanlar) hesaplanır
+function istatistikKartlari(maclar) {
+  const dogru = maclar.filter((t) => t.dogrulanmis !== false);
+  // uid -> ad, tek kişilik sonuç satırlarından
+  const adlar = {};
+  dogru.forEach((t) => (t.sonuc || []).forEach((s) => { if ((s.uids || []).length === 1) adlar[s.uids[0]] ||= s.ad; }));
+  const ad = (uid) => (uid === kullanici.uid ? "Sen" : (adlar[uid] || "Oyuncu").split(" ")[0]);
+
+  const simdi = new Date();
+  const gun = new Date(simdi.getFullYear(), simdi.getMonth(), simdi.getDate()).getTime();
+  const hafta = gun - ((simdi.getDay() + 6) % 7) * 86400000; // pazartesi
+  const ay = new Date(simdi.getFullYear(), simdi.getMonth(), 1).getTime();
+
+  const sampiyon = (baslangic) => {
+    const say = {};
+    dogru.filter((t) => ms(t.finishedAt) >= baslangic).forEach((t) => (t.winnerUids || []).forEach((u) => { say[u] = (say[u] || 0) + 1; }));
+    const en = Object.entries(say).sort((a, b) => b[1] - a[1])[0];
+    return en ? { ana: ad(en[0]), alt: `${en[1]} galibiyet` } : null;
+  };
+
+  let hizli = null;
+  const oyuncu = {};
+  dogru.forEach((t) => {
+    if (t.hizliEl && (!hizli || t.hizliEl.ms < hizli.ms)) hizli = { ...t.hizliEl, oyun: t.gameName };
+    Object.values(t.elSureleri || {}).forEach((o) => {
+      const anahtar = (o.uids || []).join("+") || o.ad;
+      const x = (oyuncu[anahtar] ||= { uids: o.uids || [], ad: o.ad, toplam: 0, adet: 0 });
+      x.toplam += o.toplam; x.adet += o.adet;
+    });
+  });
+  const enHizliOyuncu = Object.values(oyuncu).filter((o) => o.adet >= 3).sort((a, b) => a.toplam / a.adet - b.toplam / b.adet)[0];
+  const kim = (o) => (o.uids?.length === 1 && (o.uids[0] === kullanici.uid || adlar[o.uids[0]]) ? ad(o.uids[0]) : (o.ad || "Oyuncu").split(" ")[0]);
+
+  const kartlar = [
+    ["Günün şampiyonu", sampiyon(gun)],
+    ["Haftanın şampiyonu", sampiyon(hafta)],
+    ["Ayın şampiyonu", sampiyon(ay)],
+    ["En fazla galibiyet", sampiyon(0)],
+    ["En hızlı el", hizli ? { ana: sureYaz(hizli.ms), alt: `${kim(hizli)} · ${hizli.oyun || ""}` } : null],
+    ["En hızlı oyuncu", enHizliOyuncu ? { ana: kim(enHizliOyuncu), alt: `el başına ${sureYaz(enHizliOyuncu.toplam / enHizliOyuncu.adet)}` } : null],
+  ];
+  return kartlar.map(([b, v]) => `<div class="ist-kart${v ? "" : " bos"}"><span>${b}</span><strong>${v ? esc(v.ana) : "Henüz yok"}</strong>${v ? `<em>${esc(v.alt)}</em>` : ""}</div>`).join("");
 }
 
 async function kurulumGoster() {
@@ -635,7 +680,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21e" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21f" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
@@ -720,9 +765,9 @@ function elEkle(tid, durum, scores) {
 function elDegistir(tid, durum, el, scores) {
   const onay = onaycilar(durum);
   const ref = doc(db, "tables", tid, "hands", el.id);
-  if (!onay.length) return updateDoc(ref, { scores, by: kullanici.uid, at: serverTimestamp(), durum: "onay", islem: "degistir", onaylayacaklar: [] });
+  if (!onay.length) return updateDoc(ref, { scores, by: kullanici.uid, duzeltildi: serverTimestamp(), durum: "onay", islem: "degistir", onaylayacaklar: [] });
   // el, o an geçerli sayılarla gelir; reddedilirse bu sayılar kalır
-  return updateDoc(ref, { eskiScores: el.scores, scores, by: kullanici.uid, at: serverTimestamp(), islem: "degistir", durum: "bekliyor", onaylayacaklar: onay, reddeden: null });
+  return updateDoc(ref, { eskiScores: el.scores, scores, by: kullanici.uid, duzeltildi: serverTimestamp(), islem: "degistir", durum: "bekliyor", onaylayacaklar: onay, reddeden: null });
 }
 
 function elSil(tid, durum, el) {
@@ -873,8 +918,26 @@ async function oyunuBitir(tid, durum) {
   const sira = siralama(t, units, totals);
   const enIyi = totals[sira[0].id];
   const galipler = sira.filter((u) => totals[u.id] === enIyi);
+  // el süreleri: her el, bir önceki elden (ilk elde oyunun başından) yazılana kadar geçen zaman
+  const bas = ms(t.startedAt) || ms(t.createdAt);
+  let onceki = bas, hizliEl = null;
+  const elSureleri = {};
+  durum.hands.forEach((h) => {
+    const z = ms(h.at);
+    const d = z && onceki ? z - onceki : 0;
+    if (z) onceki = z;
+    if (!(d > 0)) return;
+    const k = elKazanani(t, units, h);
+    if (!k) return;
+    const uids = k.uyeler.filter((p) => !p.guest).map((p) => p.id);
+    if (!hizliEl || d < hizliEl.ms) hizliEl = { ms: d, ad: k.ad, uids };
+    const o = (elSureleri[k.id] ||= { ad: k.ad, uids, toplam: 0, adet: 0 });
+    o.toplam += d; o.adet++;
+  });
   try {
     await updateDoc(doc(db, "tables", tid), {
+      hizliEl,
+      elSureleri,
       status: "finished",
       finishedAt: serverTimestamp(),
       finalTotals: totals,
@@ -1057,6 +1120,16 @@ function macSatiri(t) {
   </a>`;
 }
 
+// Süreyi kısa yaz: "45 sn", "4 dk", "1 sa 5 dk"
+function sureYaz(ms) {
+  if (!(ms > 0)) return "—";
+  const sn = Math.round(ms / 1000);
+  if (sn < 60) return `${sn} sn`;
+  const dk = Math.round(sn / 60);
+  if (dk < 60) return `${dk} dk`;
+  return `${Math.floor(dk / 60)} sa${dk % 60 ? ` ${dk % 60} dk` : ""}`;
+}
+
 // Maç detayı: bitmiş bir maçın her eli
 async function macDetayEkrani(tid) {
   ekran(`<div class="sayfa-baslik"><a href="#/gecmis" class="geri">‹</a><span class="logo">Maç</span></div><div class="yukleniyor">Yükleniyor…</div>`);
@@ -1083,32 +1156,38 @@ async function macDetayEkrani(tid) {
   // her elden sonraki ara toplam, tabelada nerede olunduğunu görmek için
   const ara = {}; units.forEach((u) => { ara[u.id] = start; });
 
+  const baslangic = ms(t.startedAt) || ms(t.createdAt);
+  let onceki = baslangic;
+  const sureler = hands.map((h) => { const z = ms(h.at); const d = z && onceki ? z - onceki : 0; if (z) onceki = z; return d; });
+  const toplamSure = ms(t.finishedAt) && baslangic ? ms(t.finishedAt) - baslangic : 0;
+
   const satirlar = hands.map((h, i) => {
     units.forEach((u) => { ara[u.id] += Number(h.scores?.[u.id]) || 0; });
+    const sure = `<td class="sure">${sureYaz(sureler[i])}</td>`;
     if (tavla) {
       const alan = units.find((u) => Number(h.scores?.[u.id]) > 0);
-      return `<tr><td>${i + 1}</td><td class="sol">${alan ? kisa(alan.ad) : "—"}</td>${units.map((u) => `<td>${ara[u.id]}</td>`).join("")}</tr>`;
+      return `<tr><td>${i + 1}</td><td class="sol">${alan ? kisa(alan.ad) : "—"}</td>${units.map((u) => `<td>${ara[u.id]}</td>`).join("")}${sure}</tr>`;
     }
     return `<tr><td>${i + 1}</td>${units.map((u) => {
       const v = Number(h.scores?.[u.id]) || 0;
       return `<td class="${v < 0 ? "eksi" : ""}">${v}<small>${ara[u.id]}</small></td>`;
-    }).join("")}</tr>`;
+    }).join("")}${sure}</tr>`;
   }).join("");
 
   ekran(`
     <div class="sayfa-baslik"><a href="#/gecmis" class="geri">‹</a><span class="logo">${esc(t.gameName || "Maç")}</span></div>
     <section class="kart">
-      <p class="kucuk" style="margin-top:0">${tarihYaz(t.finishedAt || t.createdAt)} · ${hands.length} el${t.dogrulanmis === false ? " · misafirli maç" : ""}</p>
+      <p class="kucuk" style="margin-top:0">${tarihYaz(t.finishedAt || t.createdAt)} · ${hands.length} el${toplamSure ? ` · ${sureYaz(toplamSure)} sürdü` : ""}${t.dogrulanmis === false ? " · misafirli maç" : ""}</p>
       <ol class="siralama">${sira.map((u) => `<li><span>${esc(u.ad)}</span><strong>${totals[u.id]}</strong></li>`).join("")}</ol>
     </section>
     ${hands.length ? `<section class="tabela-kap">
       <table class="tabela detay">
-        <thead><tr><th>El</th>${tavla ? `<th class="sol">Alan</th>` : ""}${units.map((u) => `<th>${kisa(u.ad)}</th>`).join("")}</tr></thead>
+        <thead><tr><th>El</th>${tavla ? `<th class="sol">Alan</th>` : ""}${units.map((u) => `<th>${kisa(u.ad)}</th>`).join("")}<th>Süre</th></tr></thead>
         <tbody>${satirlar}</tbody>
-        <tfoot><tr><th>Top.</th>${tavla ? "<th></th>" : ""}${units.map((u) => `<th class="${u.id === sira[0].id ? "lider" : ""}">${totals[u.id]}</th>`).join("")}</tr></tfoot>
+        <tfoot><tr><th>Top.</th>${tavla ? "<th></th>" : ""}${units.map((u) => `<th class="${u.id === sira[0].id ? "lider" : ""}">${totals[u.id]}</th>`).join("")}<th class="sure">${toplamSure ? sureYaz(toplamSure) : ""}</th></tr></tfoot>
       </table>
     </section>
-    <p class="kucuk orta">${tavla ? "Sağdaki sütunlar o elden sonraki skor." : "Büyük sayı o elde yazılan, küçük sayı o elden sonraki toplam."}</p>` : `<p class="kucuk orta">Bu maçta el kaydı yok.</p>`}
+    <p class="kucuk orta">${tavla ? "Oyuncu sütunları o elden sonraki skor." : "Büyük sayı o elde yazılan, küçük sayı o elden sonraki toplam."} Süre, bir önceki elden (ilk elde oyunun başlangıcından) o elin yazılmasına kadar geçen zaman.</p>` : `<p class="kucuk orta">Bu maçta el kaydı yok.</p>`}
     <a class="btn" href="#/m/${tid}">Sonuç ekranı</a>`);
 }
 
