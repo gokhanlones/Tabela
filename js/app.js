@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21i";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21i";
-import { resimUret, paylas } from "./share.js?v=21i";
+} from "./fb.js?v=21j";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21j";
+import { resimUret, paylas } from "./share.js?v=21j";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -708,7 +708,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21i" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21j" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
@@ -1007,13 +1007,20 @@ function rapor(tid, durum) {
     </div>
     <div class="kaydir">
       <div class="panel">
-        <section class="kart orta galip">
-          ${galipler.flatMap((u) => u.uyeler).map((p) => avatar(p.photo, p.name, "buyuk")).join("")}
-          <h1>${esc(galipler.map((u) => u.ad).join(" & "))}</h1>
-          <p class="puan">${galipler.length > 1 ? "Berabere" : "Kazandı"} · ${tavla ? sira.map((u) => totals[u.id]).join(" – ") : totals[galip.id]}</p>
-          <p class="kucuk">${tavla ? "" : `${durum.hands.length} el · `}${tarihYaz(t.finishedAt)}${t.dogrulanmis === false ? " · misafirli maç" : ""}</p>
+        <section class="kart orta karsilasma">
+          <p class="sonuc-baslik">${galipler.length > 1 ? "Berabere" : `${esc(galip.ad)} kazandı`}</p>
+          <div class="vs${sira.length === 2 ? " iki" : ""}">
+            ${sira.map((u, k) => `
+              ${sira.length === 2 && k === 1 ? `<span class="vs-ara">vs</span>` : ""}
+              <div class="vs-oyuncu${totals[u.id] === totals[galip.id] ? " kazanan" : ""}">
+                <div class="vs-foto">${u.uyeler.map((p) => avatar(p.photo, p.name)).join("")}</div>
+                <span class="vs-ad">${esc(u.ad)}</span>
+                <b class="vs-skor">${totals[u.id]}</b>
+              </div>`).join("")}
+          </div>
+          <p class="kucuk">${durum.hands.length} el · ${tarihYaz(t.finishedAt)}${t.dogrulanmis === false ? " · misafirli maç" : ""}</p>
         </section>
-        ${tavla ? "" : `<section class="kart">
+        ${tavla || sira.length <= 2 ? "" : `<section class="kart">
           <ol class="siralama">${sira.map((u) => `<li><span>${esc(u.ad)}</span><strong>${totals[u.id]}</strong></li>`).join("")}</ol>
         </section>`}
         ${!tavla && durum.hands.length > 1 ? `<section class="kart"><h2>El el puan</h2>${grafik(t, units, durum.hands)}</section>` : ""}

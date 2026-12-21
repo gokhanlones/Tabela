@@ -324,3 +324,19 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
 .kaydir::-webkit-scrollbar { display: none; }
 .kaydir .panel { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; padding: 0 12px; box-sizing: border-box; min-width: 0; }
 .kaydir-ipucu { margin: 4px 0 10px; }
+
+/* Sonuç kartı: kim kime karşı, yuvarlak fotoğraflar ve altlarında skorlar */
+.karsilasma .sonuc-baslik { font-size: 1.3rem; font-weight: 800; margin: 4px 0 14px; }
+.vs { display: flex; justify-content: center; align-items: flex-start; flex-wrap: wrap; gap: 14px 18px; }
+.vs-oyuncu { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; max-width: 42%; }
+.vs:not(.iki) .vs-oyuncu { max-width: 28%; }
+.vs-foto { display: flex; justify-content: center; }
+.vs-foto .avatar { width: 64px; height: 64px; font-size: 1.6rem; border: 3px solid var(--kart); box-shadow: 0 0 0 2px var(--ikincil); }
+.vs.iki .vs-foto .avatar { width: 88px; height: 88px; font-size: 2.1rem; }
+.vs-foto .avatar + .avatar { margin-left: -22px; }
+.vs-oyuncu.kazanan .vs-foto .avatar { box-shadow: 0 0 0 3px var(--altin); }
+.vs-ad { font-weight: 600; font-size: .95rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-skor { font-size: 2rem; line-height: 1.1; color: var(--ikincil); }
+.vs-oyuncu.kazanan .vs-skor { color: var(--yesil); }
+@media (prefers-color-scheme: dark) { .vs-oyuncu.kazanan .vs-skor { color: var(--altin); } }
+.vs-ara { align-self: center; margin-top: -40px; font-weight: 800; color: var(--ikincil); font-size: 1.1rem; }
