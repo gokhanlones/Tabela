@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21f";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21f";
-import { resimUret, paylas } from "./share.js?v=21f";
+} from "./fb.js?v=21g";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21g";
+import { resimUret, paylas } from "./share.js?v=21g";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -226,7 +226,7 @@ async function anaEkran() {
   if (!kullanici) return girisEkrani();
   ekran(`
     <p class="selam">Merhaba ${esc((kullanici.displayName || "").split(" ")[0])}</p>
-    <section class="istatistik-izgara" id="istatistik">
+    <section class="ist-serit" id="istatistik" aria-label="İstatistikler">
       ${["Günün şampiyonu", "Haftanın şampiyonu", "Ayın şampiyonu", "En fazla galibiyet", "En hızlı el", "En hızlı oyuncu"]
         .map((b) => `<div class="ist-kart"><span>${b}</span><strong>…</strong></div>`).join("")}
     </section>
@@ -243,11 +243,27 @@ async function anaEkran() {
     if (!$son) return;
     $son.innerHTML = maclar.length ? maclar.slice(0, 3).map(macSatiri).join("") : "Henüz bitmiş maç yok.";
     const $ist = document.getElementById("istatistik");
-    if ($ist) $ist.innerHTML = istatistikKartlari(maclar);
+    if ($ist) { $ist.innerHTML = istatistikKartlari(maclar); seritAkit($ist); }
   } catch (e) {
     const $son = document.getElementById("son-maclar");
     if ($son) $son.textContent = hataYaz(e);
   }
+}
+
+// İstatistik şeridi kendi kendine soldan sağa akar; parmakla kaydırınca birkaç saniye bekler
+function seritAkit(el) {
+  let sonDokunus = 0;
+  const dokun = () => { sonDokunus = Date.now(); };
+  ["pointerdown", "touchstart", "touchend", "wheel"].forEach((o) => el.addEventListener(o, dokun, { passive: true }));
+  const zaman = setInterval(() => {
+    if (!el.isConnected || document.hidden || Date.now() - sonDokunus < 5000) return;
+    const kart = el.firstElementChild;
+    if (!kart) return;
+    const adim = kart.offsetWidth + 10;
+    if (el.scrollLeft + el.clientWidth >= el.scrollWidth - 4) el.scrollTo({ left: 0, behavior: "smooth" });
+    else el.scrollBy({ left: adim, behavior: "smooth" });
+  }, 3000);
+  temizlik.push(() => clearInterval(zaman));
 }
 
 // Ana sayfa istatistikleri: oynadığın maçlardan (misafirsiz olanlar) hesaplanır
@@ -680,7 +696,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21f" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21g" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
