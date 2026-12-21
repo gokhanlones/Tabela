@@ -178,7 +178,7 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
 
 /* Tavla tek ekran */
 .tavla { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
-.tavla-tahta { width: 100%; height: auto; display: block; border-radius: 12px; box-shadow: var(--golge); }
+.tavla-tahta { display: block; width: 100%; height: auto; max-height: 42vh; object-fit: contain; margin: 0 auto; }
 .tavla-kutu {
   display: flex; align-items: center; gap: 10px; background: var(--kart);
   border-radius: 14px; padding: 10px; box-shadow: var(--golge); border: 2px solid transparent;

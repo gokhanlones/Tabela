@@ -526,23 +526,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  const ucgen = (x, ust, renk) => ust
-    ? `<polygon points="${x},12 ${x + 22},12 ${x + 11},92" fill="${renk}"/>`
-    : `<polygon points="${x},188 ${x + 22},188 ${x + 11},108" fill="${renk}"/>`;
-  let parca = "";
-  for (let i = 0; i < 6; i++) {
-    const solX = 14 + i * 24, sagX = 186 + i * 24;
-    parca += ucgen(solX, true, i % 2 ? "#e9d3a6" : "#8b2e1f") + ucgen(sagX, true, i % 2 ? "#e9d3a6" : "#8b2e1f");
-    parca += ucgen(solX, false, i % 2 ? "#8b2e1f" : "#e9d3a6") + ucgen(sagX, false, i % 2 ? "#8b2e1f" : "#e9d3a6");
-  }
-  return `<svg class="tavla-tahta" viewBox="0 0 344 200" role="img" aria-label="Tavla tahtası">
-    <rect x="0" y="0" width="344" height="200" rx="12" fill="#5a3318"/>
-    <rect x="10" y="8" width="150" height="184" rx="4" fill="#c99a5b"/>
-    <rect x="184" y="8" width="150" height="184" rx="4" fill="#c99a5b"/>
-    ${parca}
-    <rect x="162" y="8" width="20" height="184" fill="#3e220f"/>
-    <circle cx="150" cy="100" r="9" fill="#fff" stroke="#333"/><circle cx="194" cy="100" r="9" fill="#222" stroke="#000"/>
-  </svg>`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=__SURUM__" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
