@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21e";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor } from "./games.js?v=21e";
-import { resimUret, paylas } from "./share.js?v=21e";
+} from "./fb.js?v=21f";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor } from "./games.js?v=21f";
+import { resimUret, paylas } from "./share.js?v=21f";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -635,7 +635,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21e" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21f" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
@@ -720,9 +720,9 @@ function elEkle(tid, durum, scores) {
 function elDegistir(tid, durum, el, scores) {
   const onay = onaycilar(durum);
   const ref = doc(db, "tables", tid, "hands", el.id);
-  if (!onay.length) return updateDoc(ref, { scores, by: kullanici.uid, at: serverTimestamp(), durum: "onay", islem: "degistir", onaylayacaklar: [] });
+  if (!onay.length) return updateDoc(ref, { scores, by: kullanici.uid, duzeltildi: serverTimestamp(), durum: "onay", islem: "degistir", onaylayacaklar: [] });
   // el, o an geçerli sayılarla gelir; reddedilirse bu sayılar kalır
-  return updateDoc(ref, { eskiScores: el.scores, scores, by: kullanici.uid, at: serverTimestamp(), islem: "degistir", durum: "bekliyor", onaylayacaklar: onay, reddeden: null });
+  return updateDoc(ref, { eskiScores: el.scores, scores, by: kullanici.uid, duzeltildi: serverTimestamp(), islem: "degistir", durum: "bekliyor", onaylayacaklar: onay, reddeden: null });
 }
 
 function elSil(tid, durum, el) {
@@ -1057,6 +1057,16 @@ function macSatiri(t) {
   </a>`;
 }
 
+// Süreyi kısa yaz: "45 sn", "4 dk", "1 sa 5 dk"
+function sureYaz(ms) {
+  if (!(ms > 0)) return "—";
+  const sn = Math.round(ms / 1000);
+  if (sn < 60) return `${sn} sn`;
+  const dk = Math.round(sn / 60);
+  if (dk < 60) return `${dk} dk`;
+  return `${Math.floor(dk / 60)} sa${dk % 60 ? ` ${dk % 60} dk` : ""}`;
+}
+
 // Maç detayı: bitmiş bir maçın her eli
 async function macDetayEkrani(tid) {
   ekran(`<div class="sayfa-baslik"><a href="#/gecmis" class="geri">‹</a><span class="logo">Maç</span></div><div class="yukleniyor">Yükleniyor…</div>`);
@@ -1083,32 +1093,38 @@ async function macDetayEkrani(tid) {
   // her elden sonraki ara toplam, tabelada nerede olunduğunu görmek için
   const ara = {}; units.forEach((u) => { ara[u.id] = start; });
 
+  const baslangic = ms(t.startedAt) || ms(t.createdAt);
+  let onceki = baslangic;
+  const sureler = hands.map((h) => { const z = ms(h.at); const d = z && onceki ? z - onceki : 0; if (z) onceki = z; return d; });
+  const toplamSure = ms(t.finishedAt) && baslangic ? ms(t.finishedAt) - baslangic : 0;
+
   const satirlar = hands.map((h, i) => {
     units.forEach((u) => { ara[u.id] += Number(h.scores?.[u.id]) || 0; });
+    const sure = `<td class="sure">${sureYaz(sureler[i])}</td>`;
     if (tavla) {
       const alan = units.find((u) => Number(h.scores?.[u.id]) > 0);
-      return `<tr><td>${i + 1}</td><td class="sol">${alan ? kisa(alan.ad) : "—"}</td>${units.map((u) => `<td>${ara[u.id]}</td>`).join("")}</tr>`;
+      return `<tr><td>${i + 1}</td><td class="sol">${alan ? kisa(alan.ad) : "—"}</td>${units.map((u) => `<td>${ara[u.id]}</td>`).join("")}${sure}</tr>`;
     }
     return `<tr><td>${i + 1}</td>${units.map((u) => {
       const v = Number(h.scores?.[u.id]) || 0;
       return `<td class="${v < 0 ? "eksi" : ""}">${v}<small>${ara[u.id]}</small></td>`;
-    }).join("")}</tr>`;
+    }).join("")}${sure}</tr>`;
   }).join("");
 
   ekran(`
     <div class="sayfa-baslik"><a href="#/gecmis" class="geri">‹</a><span class="logo">${esc(t.gameName || "Maç")}</span></div>
     <section class="kart">
-      <p class="kucuk" style="margin-top:0">${tarihYaz(t.finishedAt || t.createdAt)} · ${hands.length} el${t.dogrulanmis === false ? " · misafirli maç" : ""}</p>
+      <p class="kucuk" style="margin-top:0">${tarihYaz(t.finishedAt || t.createdAt)} · ${hands.length} el${toplamSure ? ` · ${sureYaz(toplamSure)} sürdü` : ""}${t.dogrulanmis === false ? " · misafirli maç" : ""}</p>
       <ol class="siralama">${sira.map((u) => `<li><span>${esc(u.ad)}</span><strong>${totals[u.id]}</strong></li>`).join("")}</ol>
     </section>
     ${hands.length ? `<section class="tabela-kap">
       <table class="tabela detay">
-        <thead><tr><th>El</th>${tavla ? `<th class="sol">Alan</th>` : ""}${units.map((u) => `<th>${kisa(u.ad)}</th>`).join("")}</tr></thead>
+        <thead><tr><th>El</th>${tavla ? `<th class="sol">Alan</th>` : ""}${units.map((u) => `<th>${kisa(u.ad)}</th>`).join("")}<th>Süre</th></tr></thead>
         <tbody>${satirlar}</tbody>
-        <tfoot><tr><th>Top.</th>${tavla ? "<th></th>" : ""}${units.map((u) => `<th class="${u.id === sira[0].id ? "lider" : ""}">${totals[u.id]}</th>`).join("")}</tr></tfoot>
+        <tfoot><tr><th>Top.</th>${tavla ? "<th></th>" : ""}${units.map((u) => `<th class="${u.id === sira[0].id ? "lider" : ""}">${totals[u.id]}</th>`).join("")}<th class="sure">${toplamSure ? sureYaz(toplamSure) : ""}</th></tr></tfoot>
       </table>
     </section>
-    <p class="kucuk orta">${tavla ? "Sağdaki sütunlar o elden sonraki skor." : "Büyük sayı o elde yazılan, küçük sayı o elden sonraki toplam."}</p>` : `<p class="kucuk orta">Bu maçta el kaydı yok.</p>`}
+    <p class="kucuk orta">${tavla ? "Oyuncu sütunları o elden sonraki skor." : "Büyük sayı o elde yazılan, küçük sayı o elden sonraki toplam."} Süre, bir önceki elden (ilk elde oyunun başlangıcından) o elin yazılmasına kadar geçen zaman.</p>` : `<p class="kucuk orta">Bu maçta el kaydı yok.</p>`}
     <a class="btn" href="#/m/${tid}">Sonuç ekranı</a>`);
 }
 

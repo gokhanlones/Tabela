@@ -297,3 +297,4 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
 /* Yan yana düğmeler */
 .yan-yana { display: flex; gap: 10px; }
 .yan-yana .btn { flex: 1; margin: 8px 0; }
+.tabela.detay .sure { color: var(--ikincil); font-size: .85rem; white-space: nowrap; }
