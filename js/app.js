@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=__SURUM__";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi } from "./games.js?v=__SURUM__";
-import { resimUret, paylas } from "./share.js?v=__SURUM__";
+} from "./fb.js?v=21a";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi } from "./games.js?v=21a";
+import { resimUret, paylas } from "./share.js?v=21a";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -526,7 +526,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=__SURUM__" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21a" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
