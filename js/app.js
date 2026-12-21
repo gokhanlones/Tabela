@@ -37,15 +37,30 @@ function bildirim(metin) {
   const el = document.createElement("div");
   el.className = "bildirim";
   el.textContent = metin;
+  el.onclick = () => el.remove();
   document.body.appendChild(el);
-  setTimeout(() => el.remove(), 3500);
+  setTimeout(() => el.remove(), metin.length > 60 ? 9000 : 3500);
 }
+
+// Hata kodlarının Türkçe karşılığı. Kod da gösterilir, sorun telefondan anlaşılabilsin.
+const HATALAR = {
+  "permission-denied": "Bu işlem için izin yok. Firestore kuralları yayınlanmamış olabilir.",
+  "unavailable": "İnternet bağlantısı yok gibi görünüyor.",
+  "auth/unauthorized-domain": "Bu adres Firebase'de izinli değil. Authentication > Settings > Authorized domains listesine gokhanlones.github.io eklenmeli.",
+  "auth/operation-not-allowed": "Google ile giriş kapalı. Authentication > Sign-in method bölümünde Google açılmalı.",
+  "auth/configuration-not-found": "Firebase'de Authentication henüz başlatılmamış. Authentication > Get started, sonra Google'ı aç.",
+  "auth/network-request-failed": "Bağlantı kurulamadı. İnterneti kontrol edip tekrar dener misin?",
+  "auth/too-many-requests": "Çok fazla deneme oldu. Biraz bekleyip tekrar dener misin?",
+  "auth/web-storage-unsupported": "Tarayıcı oturum bilgisini saklayamıyor. Gizli sekme yerine normal Chrome sekmesi dener misin?",
+};
 
 function hataYaz(e) {
   console.error(e);
-  if (e?.code === "permission-denied") return "Bu işlem için izin yok.";
-  if (e?.code === "unavailable") return "İnternet bağlantısı yok gibi görünüyor.";
-  return "Bir şeyler ters gitti. Tekrar dener misin?";
+  const kod = e?.code || "";
+  let metin = HATALAR[kod];
+  if (!metin && kod.startsWith("auth/api-key")) metin = "Firebase API anahtarı kabul edilmedi. Ayar dosyasındaki apiKey ya da anahtarın kısıtlamaları kontrol edilmeli.";
+  if (!metin) metin = "Bir şeyler ters gitti. Tekrar dener misin?";
+  return kod ? `${metin} (${kod})` : metin;
 }
 
 function modalAc(html, bagla) {
