@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21h";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21h";
-import { resimUret, paylas } from "./share.js?v=21h";
+} from "./fb.js?v=21i";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21i";
+import { resimUret, paylas } from "./share.js?v=21i";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -251,9 +251,9 @@ async function anaEkran() {
   }
 }
 
-// İstatistik şeridi: kartlar ekranı kaplar, her saniye bir sonrakine geçer, sona gelince başa döner.
+// İstatistik şeridi: kartlar ekranı kaplar, 4 saniyede bir sonrakine geçer, sona gelince tek tek geri döner.
 // Parmakla kaydırınca otomatik geçiş birkaç saniye bekler. Alttaki noktalar hangi kartta olunduğunu gösterir.
-const SERIT_ARALIK = 1000;
+const SERIT_ARALIK = 4000;
 function seritAkit(el, $nokta) {
   const kartlar = [...el.children];
   if ($nokta) $nokta.innerHTML = kartlar.map(() => "<i></i>").join("");
@@ -263,14 +263,17 @@ function seritAkit(el, $nokta) {
     $nokta?.querySelectorAll("i").forEach((n, k) => n.classList.toggle("aktif", k === i));
   };
   isaretle();
-  let sonDokunus = 0;
+  let sonDokunus = 0, yon = 1;
   const dokun = () => { sonDokunus = Date.now(); };
   ["pointerdown", "touchstart", "touchend", "wheel"].forEach((o) => el.addEventListener(o, dokun, { passive: true }));
   el.addEventListener("scroll", isaretle, { passive: true });
   const zaman = setInterval(() => {
     if (!el.isConnected || document.hidden || kartlar.length < 2 || Date.now() - sonDokunus < 4000) return;
-    const sonraki = (sira() + 1) % kartlar.length;
-    el.scrollTo?.({ left: sonraki * el.clientWidth, behavior: "smooth" });
+    // sona gelince geri döner, başa gelince yine ileri: tek tek gidip gelir
+    const i = sira();
+    if (i >= kartlar.length - 1) yon = -1;
+    else if (i <= 0) yon = 1;
+    el.scrollTo?.({ left: (i + yon) * el.clientWidth, behavior: "smooth" });
   }, SERIT_ARALIK);
   temizlik.push(() => clearInterval(zaman));
 }
@@ -705,7 +708,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21h" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21i" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
