@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21o";
-import { OYUNLAR, GRUPLAR, hizliCoz, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21o";
-import { resimUret, paylas } from "./share.js?v=21o";
+} from "./fb.js?v=21p";
+import { OYUNLAR, GRUPLAR, hizliCoz, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21p";
+import { resimUret, paylas } from "./share.js?v=21p";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -406,48 +406,77 @@ function yeniEkrani() {
   oyunListesiBagla();
 }
 
+// Tabela açma: ilk bakışta sadece oyunun ne zaman bittiği ve tekli/eşli; kalan her şey
+// oyunun hazır ayarıyla gelir, "Diğer ayarlar"ın içinde durur.
 function ayarEkrani(oyunId) {
   const o = oyunBul(oyunId);
+  const bitis = o.elSayisi ? "el" : o.bitisPuani != null ? "puan" : "yok";
+  const secenek = (ad, deger, metin, secili) =>
+    `<label class="secim"><input type="radio" name="${ad}" value="${deger}" ${secili ? "checked" : ""}><span>${metin}</span></label>`;
   ekran(`
     <div class="sayfa-baslik"><span class="logo">${esc(o.ad)}</span></div>
     <form class="kart form" id="ayar">
-      <p class="kucuk">Hazır ayarlar sadece öneri. Sizin masada nasıl oynanıyorsa öyle düzelt.</p>
-      <label>Başlangıç puanı<input name="startScore" type="text" inputmode="numeric" value="${o.startScore}"></label>
-      <label>Kim kazanır
-        <select name="kazanan">
-          <option value="yuksek" ${o.kazanan === "yuksek" ? "selected" : ""}>En yüksek puan</option>
-          <option value="dusuk" ${o.kazanan === "dusuk" ? "selected" : ""}>En düşük puan</option>
-        </select></label>
-      <label>El sayısı (boş bırakılabilir)<input name="elSayisi" type="text" inputmode="numeric" value="${o.elSayisi ?? ""}"></label>
-      <label>Bitiş sayısı (boş bırakılabilir)<input name="bitisPuani" type="text" inputmode="numeric" value="${o.bitisPuani ?? ""}">
-        <small>Biri bu sayıya inince ya da çıkınca oyunun bittiği sorulur.</small></label>
-      <label>Puan nasıl yazılır
-        <select name="yazim">
-          <option value="herkes" ${o.yazim === "herkes" ? "selected" : ""}>Herkes kendi sayısını alır</option>
-          <option value="dusurur" ${o.yazim === "dusurur" ? "selected" : ""}>Biten dışındakilere aynı sayı yazılır</option>
-          <option value="alir" ${o.yazim === "alir" ? "selected" : ""}>Biten, diğerlerinin toplamını alır</option>
-        </select></label>
-      <label>Yazılan sayılar
-        <select name="isaret">
-          <option value="arti" ${o.isaret !== "eksi" ? "selected" : ""}>Artı sayılır</option>
-          <option value="eksi" ${o.isaret === "eksi" ? "selected" : ""}>Eksi sayılır (düşülür)</option>
-        </select></label>
-      <label>Hazır düğmeler (boş bırakılabilir)<input name="hizli" type="text" autocomplete="off" value="${esc(o.hizli || "")}">
-        <small>Virgülle ayır. "Bitti -101" o sayıyı yazar, "×2" katlar, "Rıfkı =-320" elin toplamını belirler.</small></label>
-      <label class="onay"><input name="esli" type="checkbox" ${o.esli ? "checked" : ""}> Eşli oynanıyor (2 takım)</label>
-      <label class="onay"><input name="benOynuyorum" type="checkbox" checked> Ben de oynuyorum</label>
+      <div class="alan">
+        <span class="alan-ad">Oyun ne zaman biter?</span>
+        <div class="secimler">
+          ${secenek("bitis", "el", "El sayısı", bitis === "el")}
+          ${secenek("bitis", "puan", "Puana gelince", bitis === "puan")}
+          ${secenek("bitis", "yok", "Elle bitiririm", bitis === "yok")}
+        </div>
+        <input name="bitisSayi" type="text" inputmode="numeric" aria-label="Bitiş sayısı"
+          value="${bitis === "el" ? o.elSayisi : bitis === "puan" ? o.bitisPuani : ""}" ${bitis === "yok" ? "hidden" : ""}>
+      </div>
+      <div class="alan">
+        <span class="alan-ad">Nasıl oynanıyor?</span>
+        <div class="secimler">
+          ${secenek("esli", "", "Tekli", !o.esli)}
+          ${secenek("esli", "1", "Eşli (2 takım)", o.esli)}
+        </div>
+      </div>
+      <details class="diger">
+        <summary>Diğer ayarlar</summary>
+        <label>Başlangıç puanı<input name="startScore" type="text" inputmode="numeric" value="${o.startScore}"></label>
+        <label>Kim kazanır
+          <select name="kazanan">
+            <option value="yuksek" ${o.kazanan === "yuksek" ? "selected" : ""}>En yüksek puan</option>
+            <option value="dusuk" ${o.kazanan === "dusuk" ? "selected" : ""}>En düşük puan</option>
+          </select></label>
+        <label>Puan nasıl yazılır
+          <select name="yazim">
+            <option value="herkes" ${o.yazim === "herkes" ? "selected" : ""}>Herkes kendi sayısını alır</option>
+            <option value="dusurur" ${o.yazim === "dusurur" ? "selected" : ""}>Biten dışındakilere aynı sayı yazılır</option>
+            <option value="alir" ${o.yazim === "alir" ? "selected" : ""}>Biten, diğerlerinin toplamını alır</option>
+          </select></label>
+        <label>Yazılan sayılar
+          <select name="isaret">
+            <option value="arti" ${o.isaret !== "eksi" ? "selected" : ""}>Artı sayılır</option>
+            <option value="eksi" ${o.isaret === "eksi" ? "selected" : ""}>Eksi sayılır (düşülür)</option>
+          </select></label>
+        <label>Hazır düğmeler<input name="hizli" type="text" autocomplete="off" value="${esc(o.hizli || "")}">
+          <small>Virgülle ayır. "Bitti -101" o sayıyı yazar, "×2" katlar, "Rıfkı =-320" elin toplamını belirler.</small></label>
+        <label class="onay"><input name="benOynuyorum" type="checkbox" checked> Ben de oynuyorum</label>
+      </details>
       <button class="btn ana buyuk" type="submit">Tabelayı aç</button>
     </form>`);
   const $f = document.getElementById("ayar");
+  const $sayi = $f.elements.bitisSayi;
+  $f.querySelectorAll('input[name="bitis"]').forEach((r) => r.onchange = () => {
+    $sayi.hidden = r.value === "yok";
+    // seçenek değişince o oyunun hazır sayısı gelsin
+    if (r.value === "el") $sayi.value = o.elSayisi ?? "";
+    if (r.value === "puan") $sayi.value = o.bitisPuani ?? "";
+    if (r.value !== "yok") $sayi.focus();
+  });
   $f.onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData($f);
-    const sayi = (v) => (String(v).trim() === "" ? null : parseInt(v, 10));
+    const sayi = (v) => { const n = parseInt(String(v ?? "").trim(), 10); return Number.isFinite(n) ? n : null; };
+    const tur = fd.get("bitis");
     const settings = {
       startScore: sayi(fd.get("startScore")) ?? 0,
       kazanan: fd.get("kazanan"),
-      elSayisi: sayi(fd.get("elSayisi")),
-      bitisPuani: sayi(fd.get("bitisPuani")),
+      elSayisi: tur === "el" ? sayi(fd.get("bitisSayi")) : null,
+      bitisPuani: tur === "puan" ? sayi(fd.get("bitisSayi")) : null,
       yazim: fd.get("yazim"),
       isaret: fd.get("isaret"),
       hizli: String(fd.get("hizli") || "").trim(),
@@ -755,7 +784,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21o" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21p" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
