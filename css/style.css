@@ -78,6 +78,12 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
   text-align: left; background: var(--kart); color: var(--metin); border: 1px solid var(--cizgi);
   border-radius: 14px; padding: 14px; font: inherit; cursor: pointer; min-height: 96px;
 }
+.oyun-grup { font-size: .85rem; color: var(--ikincil); font-weight: 600; margin: 14px 2px 8px; text-transform: uppercase; letter-spacing: .04em; }
+.hizli { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.cip { border: 1px solid var(--cizgi); background: var(--kart); color: var(--metin); border-radius: 999px; padding: 8px 12px; font: inherit; font-size: .9rem; cursor: pointer; }
+.cip.secili { background: var(--yesil-acik); border-color: var(--yesil); font-weight: 600; }
+.cip.kisi { min-width: 64px; }
+.form small, .el-form small { display: block; font-weight: 400; color: var(--ikincil); font-size: .8rem; margin-top: 4px; }
 .ana-baslik { font-size: 1.05rem; margin: 18px 2px 8px; }
 .oyun-kart strong { display: block; font-size: 1.05rem; margin-bottom: 4px; }
 .oyun-kart span { font-size: .82rem; color: var(--ikincil); }
