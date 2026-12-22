@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21n";
-import { OYUNLAR, GRUPLAR, hizliCoz, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21n";
-import { resimUret, paylas } from "./share.js?v=21n";
+} from "./fb.js?v=21o";
+import { OYUNLAR, GRUPLAR, hizliCoz, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21o";
+import { resimUret, paylas } from "./share.js?v=21o";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -755,7 +755,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21n" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21o" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
@@ -945,13 +945,22 @@ function elGirisi(tid, durum, units, el) {
       ${units.map((u) => `
         <label class="el-satir" data-satir="${esc(u.id)}">
           <span>${esc(u.ad)}</span>
-          <button type="button" class="isaret" data-isaret="${esc(u.id)}" aria-label="İşareti çevir">${varsayilanIsaret}</button>
-          <input name="${esc(u.id)}" type="text" inputmode="numeric" autocomplete="off" placeholder="0" value="${el ? ilkDeger(el.scores?.[u.id]) : ""}">
+          <input name="${esc(u.id)}" type="text" inputmode="none" readonly autocomplete="off" placeholder="${varsayilanIsaret === "−" ? "−0" : "0"}" value="${el ? ilkDeger(el.scores?.[u.id]) : ""}">
         </label>`).join("")}
-      <p class="kucuk">Boş bırakılan 0 sayılır.${eksi ? " Yazılan sayı düşülür; artı yazmak için işarete dokun." : " Eksi yazmak için işarete dokun."}</p>
+      <p class="kucuk">Boş bırakılan 0 sayılır.${eksi ? " Yazılan sayı düşülür, artı yazmak için + tuşuna bas." : " Eksi yazmak için − tuşuna bas."}</p>
       <div class="satir">
         ${el ? `<button type="button" class="btn tehlike" data-sil>Eli sil</button>` : `<button type="button" class="btn ince" data-vazgec>Vazgeç</button>`}
         <button type="submit" class="btn ana">Kaydet</button>
+      </div>
+      <div class="tus-takimi" data-tus-takimi aria-hidden="true">
+        <div class="tus-ust">
+          <label class="tus-ekran"><small data-tus-kim></small><input data-tus-deger type="text" inputmode="none" readonly placeholder="0"></label>
+          <button type="button" class="tus islem" data-tus="⌫" aria-label="Sil">⌫</button>
+          <button type="button" class="tus ok" data-tus-ok>OK</button>
+        </div>
+        <div class="tus-izgara" role="group" aria-label="Sayı tuşları">
+          ${["1", "2", "3", "4", "5", "6", "7", "8", "9", "−", "0", "+"].map((t) => `<button type="button" class="tus ${/\d/.test(t) ? "" : "islem"}" data-tus="${t}">${t}</button>`).join("")}
+        </div>
       </div>
     </form>`, (m) => {
     const $f = m.querySelector("#el-form");
@@ -968,42 +977,93 @@ function elGirisi(tid, durum, units, el) {
       if (!Number.isFinite(n)) return { hata: true };
       return { n: /^[+-]/.test(ham) ? n : n * isaretler[u.id] };
     };
-    const isaretGoster = (id) => { m.querySelector(`[data-isaret="${CSS.escape(id)}"]`).textContent = isaretler[id] < 0 ? "−" : "+"; };
+    const isaretGoster = () => sonKisi();
 
     // Elin toplamı belliyse boş kalan tek kişinin sayısını göster
     const sonKisi = () => {
-      units.forEach((u) => { girdi(u.id).placeholder = "0"; });
+      units.forEach((u) => { girdi(u.id).placeholder = isaretler[u.id] < 0 ? "−0" : "0"; });
       if (elToplami == null) return;
       const boslar = units.filter((u) => oku(u).bos);
       if (boslar.length !== 1) return;
       const dolu = units.filter((u) => !oku(u).bos).reduce((t, u) => t + (oku(u).n || 0), 0);
-      girdi(boslar[0].id).placeholder = String(elToplami - dolu);
+      girdi(boslar[0].id).placeholder = String(elToplami - dolu).replace("-", "−");
     };
     // "alir": bitenin satırı diğerlerinin toplamını gösterir
     const bitenGuncelle = () => {
       m.querySelectorAll("[data-bitti]").forEach((b) => b.classList.toggle("secili", b.dataset.bitti === biten));
       units.forEach((u) => { girdi(u.id).disabled = yazim === "alir" && u.id === biten; });
+      if (tamponGirdi?.disabled) tusKapat();
       if (yazim === "alir" && biten) {
         const t = units.filter((u) => u.id !== biten).reduce((a, u) => a + Math.abs(oku(u).n || 0), 0);
         girdi(biten).value = "+" + t;
       }
     };
 
+    // Telefonun klavyesi açılmaz: oyuncunun satırına dokununca alttan Tabela'nın tuş takımı çıkar.
+    // Yazılan sayı tuşların üstündeki kutuda görünür, OK'ye basınca dokunulan oyuncuya yazılır.
+    const $tt = m.querySelector("[data-tus-takimi]");
+    const $deger = m.querySelector("[data-tus-deger]");
+    const $kim = m.querySelector("[data-tus-kim]");
+    let tamponGirdi = null;
+    // Bu elden önceki, sayılan son eldeki puan (yoksa null)
+    const oncekiPuan = (id) => {
+      const sira = el ? durum.hands.indexOf(el) : durum.hands.length;
+      for (let i = sira - 1; i >= 0; i--) {
+        const sk = durum.hands[i].scores;
+        if (sk && sk[id] != null) return Number(sk[id]);
+      }
+      return null;
+    };
+    const aktifYap = (inp) => {
+      if (!inp) return;
+      sonOdak = inp;
+      units.forEach((u) => girdi(u.id).closest(".el-satir").classList.toggle("aktif", girdi(u.id) === inp));
+    };
+    const tusAc = (inp) => {
+      if (!inp || inp.disabled) return;
+      aktifYap(inp);
+      tamponGirdi = inp;
+      const u = units.find((x) => girdi(x.id) === inp);
+      $kim.textContent = u ? u.ad : "";
+      $deger.value = inp.value;
+      // ipucu olarak oyuncunun bir önceki eldeki puanı
+      const onceki = u ? oncekiPuan(u.id) : null;
+      $deger.placeholder = onceki == null ? "0" : String(onceki).replace("-", "−");
+      $tt.classList.add("acik");
+      $tt.setAttribute("aria-hidden", "false");
+      inp.closest(".el-satir").scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    };
+    const tusKapat = () => {
+      tamponGirdi = null;
+      $tt.classList.remove("acik");
+      $tt.setAttribute("aria-hidden", "true");
+      units.forEach((u) => girdi(u.id).closest(".el-satir").classList.remove("aktif"));
+    };
     units.forEach((u) => {
       const inp = girdi(u.id);
-      inp.addEventListener("focus", () => { sonOdak = inp; });
+      inp.closest(".el-satir").addEventListener("click", (e) => { e.preventDefault(); tusAc(inp); });
       inp.addEventListener("input", () => { sonKisi(); if (yazim === "alir") bitenGuncelle(); });
     });
-    if (yazim === "herkes") sonOdak?.focus();
+    sonOdak = units[0] && girdi(units[0].id);
 
-    m.querySelectorAll("[data-isaret]").forEach((b) => b.onclick = () => {
-      const id = b.dataset.isaret, inp = girdi(id);
-      const v = inp.value.trim();
-      if (/^[+-]/.test(v)) inp.value = (v[0] === "-" ? "+" : "-") + v.slice(1);
-      else { isaretler[id] *= -1; isaretGoster(id); }
-      sonKisi();
-      inp.focus();
+    m.querySelectorAll("[data-tus]").forEach((b) => b.onclick = () => {
+      if (!tamponGirdi) return;
+      const t = b.dataset.tus;
+      let v = $deger.value;
+      const isaret = /^[+-]/.test(v) ? v[0] : "";
+      const rakam = v.replace(/^[+-]/, "");
+      if (t === "⌫") v = v.slice(0, -1);
+      else if (t === "−") v = "-" + rakam;
+      else if (t === "+") v = "+" + rakam;
+      else if (rakam.length < 6) v = isaret + (rakam === "0" ? "" : rakam) + t;
+      $deger.value = v;
     });
+    m.querySelector("[data-tus-ok]").onclick = () => {
+      if (!tamponGirdi) return;
+      tamponGirdi.value = $deger.value;
+      tamponGirdi.dispatchEvent(new Event("input"));
+      tusKapat();
+    };
 
     // Hazır düğmeler ("herkes")
     m.querySelectorAll("[data-hizli]").forEach((b) => b.onclick = () => {
@@ -1015,7 +1075,8 @@ function elGirisi(tid, durum, units, el) {
         if (!ayni) b.classList.add("secili");
         // eksi toplamlı oyunda (King cezaları) yazılan sayılar kendiliğinden eksi olsun
         const yon = elToplami == null ? (eksi ? -1 : 1) : elToplami < 0 ? -1 : 1;
-        units.forEach((u) => { isaretler[u.id] = yon; isaretGoster(u.id); });
+        units.forEach((u) => { isaretler[u.id] = yon; });
+        isaretGoster();
         const $y = m.querySelector("[data-toplam-yazi]");
         $y.hidden = elToplami == null;
         $y.textContent = elToplami == null ? "" : `El toplamı ${elToplami}. Boş kalan son kişi kendi dolar.`;
@@ -1031,7 +1092,7 @@ function elGirisi(tid, durum, units, el) {
         sonOdak.value = d.isaretli ? (d.deger < 0 ? String(d.deger) : "+" + d.deger) : String(Math.abs(d.deger));
       }
       sonKisi();
-      sonOdak.focus();
+      if (tamponGirdi === sonOdak) $deger.value = sonOdak.value;
     });
 
     // "dusurur": ne olduğunu seç, kimin yaptığına dokun
