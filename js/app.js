@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21l";
-import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21l";
-import { resimUret, paylas } from "./share.js?v=21l";
+} from "./fb.js?v=21m";
+import { OYUNLAR, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21m";
+import { resimUret, paylas } from "./share.js?v=21m";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -253,23 +253,19 @@ async function anaEkran() {
         .map((b) => `<div class="ist-kart"><span>${b}</span><strong>…</strong></div>`).join("")}
     </section>
     <div class="noktalar" id="ist-noktalar" aria-hidden="true"></div>
-    <section class="kart">
-      <div class="baslik-satir"><h2>Son maçlar</h2><a href="#/gecmis">Tümü</a></div>
-      <div id="son-maclar" class="kucuk">Yükleniyor…</div>
-    </section>
+    <h2 class="ana-baslik">Tabela aç</h2>
+    ${oyunListesi()}
     ${kurulumOlayi ? `<button class="btn ince" data-kur>Ana ekrana ekle</button>` : ""}
     <div class="banner-yeri" data-reklam="ana"></div>`);
   $app.querySelector("[data-kur]")?.addEventListener("click", kurulumGoster);
+  oyunListesiBagla();
   try {
     const maclar = await benimMaclarim();
-    const $son = document.getElementById("son-maclar");
-    if (!$son) return;
-    $son.innerHTML = maclar.length ? maclar.slice(0, 3).map(macSatiri).join("") : "Henüz bitmiş maç yok.";
     const $ist = document.getElementById("istatistik");
     if ($ist) { $ist.innerHTML = istatistikKartlari(maclar); seritAkit($ist, document.getElementById("ist-noktalar")); }
   } catch (e) {
-    const $son = document.getElementById("son-maclar");
-    if ($son) $son.textContent = hataYaz(e);
+    const $ist = document.getElementById("istatistik");
+    if ($ist) $ist.innerHTML = `<div class="ist-kart"><span>İstatistik</span><strong>${esc(hataYaz(e))}</strong></div>`;
   }
 }
 
@@ -377,13 +373,14 @@ function girisEkrani() {
 }
 
 // ---------- 2. Oyun seç ----------
-function yeniEkrani() {
-  if (!kullanici) return git("#/");
-  ekran(`
-    <div class="sayfa-baslik"><span class="logo">Oyun seç</span></div>
-    <section class="oyunlar">
+// Oyun listesi hem ana sayfada hem "Tabela aç" sayfasında kullanılır
+function oyunListesi() {
+  return `<section class="oyunlar">
       ${OYUNLAR.map((o) => `<button class="oyun-kart" data-oyun="${o.id}"><strong>${esc(o.ad)}</strong><span>${esc(o.aciklama)}</span></button>`).join("")}
-    </section>`);
+    </section>`;
+}
+
+function oyunListesiBagla() {
   $app.querySelectorAll("[data-oyun]").forEach((b) => b.onclick = async () => {
     if (b.dataset.oyun !== "tavla") return ayarEkrani(b.dataset.oyun);
     // Tavlada ayar yok: dokununca masa açılır
@@ -394,6 +391,14 @@ function yeniEkrani() {
       git("#/m/" + id);
     } catch (err) { bildirim(hataYaz(err)); b.disabled = false; }
   });
+}
+
+function yeniEkrani() {
+  if (!kullanici) return git("#/");
+  ekran(`
+    <div class="sayfa-baslik"><span class="logo">Oyun seç</span></div>
+    ${oyunListesi()}`);
+  oyunListesiBagla();
 }
 
 function ayarEkrani(oyunId) {
@@ -730,7 +735,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21l" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21m" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {

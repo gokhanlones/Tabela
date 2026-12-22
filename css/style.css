@@ -78,6 +78,7 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
   text-align: left; background: var(--kart); color: var(--metin); border: 1px solid var(--cizgi);
   border-radius: 14px; padding: 14px; font: inherit; cursor: pointer; min-height: 96px;
 }
+.ana-baslik { font-size: 1.05rem; margin: 18px 2px 8px; }
 .oyun-kart strong { display: block; font-size: 1.05rem; margin-bottom: 4px; }
 .oyun-kart span { font-size: .82rem; color: var(--ikincil); }
 
