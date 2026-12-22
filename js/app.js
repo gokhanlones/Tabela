@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21p";
-import { OYUNLAR, GRUPLAR, hizliCoz, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21p";
-import { resimUret, paylas } from "./share.js?v=21p";
+} from "./fb.js?v=21q";
+import { OYUNLAR, GRUPLAR, hizliCoz, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21q";
+import { resimUret, paylas } from "./share.js?v=21q";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -784,7 +784,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21p" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21q" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
@@ -1415,16 +1415,36 @@ async function katilEkrani(tid, key) {
 const UCRETSIZ_MAC = 3;
 
 async function benimMaclarim() {
-  // Bileşik dizin gerektirmemek için sadece "içinde ben varım" sorgusu; süzme ve sıralama telefonda.
-  // Kullanıcının geçmişinden sildiği maçlar users/{uid}.gizliMaclar'da tutulur; maçın kendisi diğer oyuncular için durur.
-  const [s, u] = await Promise.all([
+  return (await masalarim()).bitmis;
+}
+
+// Kullanıcının masaları: bitmiş maçlar ve bitirilmeden bırakılan (devam eden) oyunlar.
+// Bileşik dizin gerektirmemek için tek alanlı sorgular; süzme ve sıralama telefonda.
+// Kullanıcının geçmişinden sildikleri users/{uid}.gizliMaclar'da tutulur; masanın kendisi diğer oyuncular için durur.
+async function masalarim() {
+  const [s, y, u] = await Promise.all([
     getDocs(query(collection(db, "tables"), where("playerUids", "array-contains", kullanici.uid))),
+    getDocs(query(collection(db, "tables"), where("adminUid", "==", kullanici.uid))),
     getDoc(doc(db, "users", kullanici.uid)),
   ]);
   const gizli = new Set(u.data()?.gizliMaclar || []);
-  return s.docs.map((d) => ({ id: d.id, ...d.data() }))
-    .filter((t) => t.status === "finished" && !t.iptal && t.sonuc && !gizli.has(t.id))
+  const oynadigim = s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((t) => !gizli.has(t.id));
+  const bitmis = oynadigim
+    .filter((t) => t.status === "finished" && !t.iptal && t.sonuc)
     .sort((a, b) => ms(b.finishedAt) - ms(a.finishedAt));
+  // devam eden: başlamış ama bitirilmemiş; yönetip oynamadığım masalar da dahil
+  const gorulen = new Set();
+  const devam = [...oynadigim, ...y.docs.map((d) => ({ id: d.id, ...d.data() })).filter((t) => !gizli.has(t.id))]
+    .filter((t) => t.status === "active" && !gorulen.has(t.id) && gorulen.add(t.id))
+    .sort((a, b) => ms(b.startedAt || b.createdAt) - ms(a.startedAt || a.createdAt));
+  return { bitmis, devam };
+}
+
+function devamSatiri(t) {
+  return `<div class="mac-sil-satir"><a class="mac devam" href="#/m/${t.id}">
+    <span><strong>${esc(t.gameName)}</strong><em>Devam ediyor · ${tarihYaz(t.startedAt || t.createdAt)}</em></span>
+    <b class="devam-et">Devam et</b>
+  </a><button class="mac-sil" data-sil="${esc(t.id)}" aria-label="Bu oyunu geçmişimden sil" title="Geçmişimden sil">${ikon.cop}</button></div>`;
 }
 
 function macSatiri(t, silinebilir = false) {
@@ -1503,9 +1523,9 @@ function kaydirmaBagla(kok) {
 async function gecmisEkrani() {
   if (!kullanici) return git("#/");
   ekran(`<div class="sayfa-baslik"><span class="logo">Geçmiş</span></div><div class="yukleniyor">Yükleniyor…</div>`);
-  let maclar, acikKadar = 0;
+  let maclar, devam, acikKadar = 0;
   try {
-    maclar = await benimMaclarim();
+    ({ bitmis: maclar, devam } = await masalarim());
     const u = await getDoc(doc(db, "users", kullanici.uid));
     acikKadar = ms(u.data()?.gecmisAcikKadar);
   } catch (e) { return bildirim(hataYaz(e)); }
@@ -1523,6 +1543,10 @@ async function gecmisEkrani() {
 
   ekran(`
     <div class="sayfa-baslik"><span class="logo">Geçmiş</span></div>
+    ${devam.length ? `<section class="kart">
+      <h2>Devam eden oyunlar</h2>
+      ${devam.map(devamSatiri).join("")}
+    </section>` : ""}
     <section class="kart">
       <h2>Galibiyet oranı</h2>
       ${Object.keys(stat).length ? `<ul class="istatistik">${Object.entries(stat).map(([ad, s]) => `
@@ -1541,8 +1565,8 @@ async function gecmisEkrani() {
   // Tek tek silme: maç yalnızca bu kullanıcının geçmişinden ve istatistiklerinden kalkar
   $app.querySelectorAll("[data-sil]").forEach((b) => b.addEventListener("click", async (e) => {
     e.preventDefault();
-    const t = maclar.find((m) => m.id === b.dataset.sil);
-    if (!t || !confirm(`${t.gameName} maçı (${tarihYaz(t.finishedAt)}) geçmişinden silinsin mi?\nDiğer oyuncuların geçmişinde kalır.`)) return;
+    const t = [...maclar, ...devam].find((m) => m.id === b.dataset.sil);
+    if (!t || !confirm(`${t.gameName} maçı (${tarihYaz(t.finishedAt || t.startedAt || t.createdAt)}) geçmişinden silinsin mi?\nDiğer oyuncuların geçmişinde kalır.`)) return;
     b.disabled = true;
     try {
       await setDoc(doc(db, "users", kullanici.uid), { gizliMaclar: arrayUnion(t.id) }, { merge: true });
