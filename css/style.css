@@ -147,6 +147,14 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
   width: 110px; padding: 12px; font: inherit; font-size: 1.2rem; text-align: right;
   border: 1px solid var(--cizgi); border-radius: 10px; background: var(--zemin); color: var(--metin);
 }
+.el-satir.aktif input { border-color: var(--yesil); box-shadow: 0 0 0 2px var(--yesil-acik); }
+.el-satir input[readonly] { caret-color: transparent; cursor: pointer; }
+.tus-takimi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 8px; }
+.tus { height: 54px; border-radius: 12px; border: 1px solid var(--cizgi); background: var(--kart); color: var(--metin); font: inherit; font-size: 1.45rem; font-weight: 600; cursor: pointer; touch-action: manipulation; user-select: none; }
+.tus:active { background: var(--yesil-acik); }
+.tus.islem { background: var(--yesil-acik); }
+.tus.genis { grid-column: span 2; }
+.tus.ok { background: var(--yesil); color: #fff; border-color: var(--yesil); }
 .isaret { width: 48px; height: 48px; border-radius: 10px; border: 1px solid var(--cizgi); background: var(--yesil-acik); color: var(--metin); font-size: 1.3rem; }
 
 .galip h1 { margin-top: 10px; }
