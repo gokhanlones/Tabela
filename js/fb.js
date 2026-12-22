@@ -8,7 +8,7 @@ import {
   getFirestore, doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import { firebaseConfig, ayarEksik } from "./firebase-config.js?v=21k";
+import { firebaseConfig, ayarEksik } from "./firebase-config.js?v=21l";
 
 export { ayarEksik };
 export {
