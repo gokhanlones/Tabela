@@ -2,9 +2,9 @@ import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
   doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21q";
-import { OYUNLAR, GRUPLAR, hizliCoz, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21q";
-import { resimUret, paylas } from "./share.js?v=21q";
+} from "./fb.js?v=21r";
+import { OYUNLAR, GRUPLAR, hizliCoz, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21r";
+import { resimUret, paylas } from "./share.js?v=21r";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -15,6 +15,9 @@ let kurulumOlayi = null;     // "Ana ekrana ekle" için
 
 const QR_YENILEME_MS = 30_000;
 const QR_GECERLILIK_MS = 90_000;
+const DEVIR_GECERLILIK_MS = 10 * 60_000;
+// Koltukta şu an oturan kişinin uid'i: yer devredildiyse yeni oturan, misafirse yok
+const oturan = (p) => (p.guest ? null : p.oturan || p.id);
 const YONETICI_NABZI_MS = 45_000;
 const DEVRALMA_MS = 2 * 60_000;
 
@@ -122,6 +125,7 @@ function yonlendir() {
   if (yol === "yeni") return yeniEkrani();
   if (yol === "m" && a) return masaEkrani(a);
   if (yol === "k" && a && b) return katilEkrani(a, b);
+  if (yol === "d" && a && b) return devralEkrani(a, b);
   if (yol === "gecmis") return gecmisEkrani();
   if (yol === "mac" && a) return masaEkrani(a);
   return anaEkran();
@@ -543,10 +547,10 @@ function masaEkrani(tid) {
   temizlik.push(onSnapshot(collection(db, "tables", tid, "players"), (s) => {
     durum.players = s.docs.map((d) => ({ id: d.id, ...d.data() }));
     // kayıtlı oyuncuların "puan onayı" ayarını izle
-    if (kullanici) durum.players.filter((p) => !p.guest && !ayarDinlenen.has(p.id)).forEach((p) => {
-      ayarDinlenen.add(p.id);
-      temizlik.push(onSnapshot(doc(db, "users", p.id), (u) => {
-        durum.onayIste[p.id] = u.data()?.onayIste !== false;
+    if (kullanici) durum.players.map(oturan).filter((uid) => uid && !ayarDinlenen.has(uid)).forEach((uid) => {
+      ayarDinlenen.add(uid);
+      temizlik.push(onSnapshot(doc(db, "users", uid), (u) => {
+        durum.onayIste[uid] = u.data()?.onayIste !== false;
       }, () => {}));
     });
     ciz();
@@ -594,7 +598,7 @@ function oyuncuListesi(durum, duzenlenebilir) {
   return `<ul class="oyuncular">${sirali.map((p, i) => `
     <li>
       ${avatar(p.photo, p.name)}
-      <span class="ad">${esc(p.name)}${p.guest ? ' <em class="etiket">misafir</em>' : ""}${p.id === t.adminUid ? ' <em class="etiket">yönetici</em>' : ""}</span>
+      <span class="ad">${esc(p.name)}${p.guest ? ' <em class="etiket">misafir</em>' : ""}${oturan(p) === t.adminUid ? ' <em class="etiket">yönetici</em>' : ""}</span>
       ${t.settings?.esli ? `<button class="takim t${p.team || 0}" ${duzenlenebilir ? `data-takim="${p.id}"` : "disabled"}>${p.team ? "Takım " + p.team : "Takım ?"}</button>` : ""}
       ${duzenlenebilir ? `<span class="sira"><button data-yukari="${i}" ${i === 0 ? "disabled" : ""}>▲</button><button data-asagi="${i}" ${i === sirali.length - 1 ? "disabled" : ""}>▼</button></span>` : ""}
     </li>`).join("")}</ul>`;
@@ -726,7 +730,7 @@ function canliTabela(tid, durum, yonetici) {
   const sira = siralama(t, units, totals);
   const lider = sira[0]?.id;
   const uyari = bitisUyarisi(t, units, durum.hands, totals);
-  const benOyuncuyum = kullanici && (t.playerUids || []).includes(kullanici.uid);
+  const benOyuncuyum = kullanici && durum.players.some((p) => oturan(p) === kullanici.uid);
   const yoneticiKayip = !yonetici && benOyuncuyum && Date.now() - ms(t.adminSeenAt) > DEVRALMA_MS && ms(t.adminSeenAt) > 0;
 
   ekran(`
@@ -754,9 +758,11 @@ function canliTabela(tid, durum, yonetici) {
         <button class="btn" data-geri ${durum.hands.length ? "" : "disabled"}>Son eli geri al</button>
         <button class="btn ana" data-el-ekle>+ El ekle</button>
       </div>
-      <p class="kucuk orta">Eski bir eli düzeltmek için satırına dokun.</p>` : `<div class="banner-yeri" data-reklam="canli"></div>`}`);
+      <p class="kucuk orta">Eski bir eli düzeltmek için satırına dokun.</p>` : `${benOyuncuyum ? `<button class="btn ince" data-yer-devret>Yerimi devret</button>` : ""}<div class="banner-yeri" data-reklam="canli"></div>`}
+    ${devirNotu(units)}`);
 
   onayBagla(tid, durum);
+  $app.querySelector("[data-yer-devret]")?.addEventListener("click", () => yerDevretSec(tid, durum));
   if (!yonetici) {
     $app.querySelector("[data-devral]")?.addEventListener("click", () => {
       updateDoc(doc(db, "tables", tid), { adminUid: kullanici.uid, adminName: kullanici.displayName || "Oyuncu", adminSeenAt: serverTimestamp() })
@@ -773,8 +779,10 @@ function canliTabela(tid, durum, yonetici) {
   $app.querySelector("[data-bitir2]")?.addEventListener("click", () => oyunuBitir(tid, durum));
   $app.querySelector("[data-menu]").onclick = () => modalAc(`
       <button class="btn" data-devret>Yöneticiyi değiştir</button>
+      <button class="btn" data-yer>Yer devret</button>
       <button class="btn ana" data-bitir>Oyunu bitir</button>
       <button class="btn ince" data-kapat>Kapat</button>`, (m) => {
+    m.querySelector("[data-yer]").onclick = () => yerDevretSec(tid, durum);
     m.querySelector("[data-bitir]").onclick = () => { modalKapat(); oyunuBitir(tid, durum); };
     m.querySelector("[data-devret]").onclick = () => yoneticiDevret(tid, durum);
     m.querySelector("[data-kapat]").onclick = modalKapat;
@@ -784,7 +792,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21q" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=21r" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
@@ -792,7 +800,7 @@ function tavlaEkrani(tid, durum, yonetici) {
   const units = birimler(t, durum.players);
   if (units.length < 2) return canliTabela(tid, durum, yonetici);
   const totals = toplamlar(t, units, durum.hands);
-  const benOyuncuyum = kullanici && (t.playerUids || []).includes(kullanici.uid);
+  const benOyuncuyum = kullanici && durum.players.some((p) => oturan(p) === kullanici.uid);
   const yoneticiKayip = !yonetici && benOyuncuyum && Date.now() - ms(t.adminSeenAt) > DEVRALMA_MS && ms(t.adminSeenAt) > 0;
   const [ust, alt] = units;
   const lider = totals[ust.id] === totals[alt.id] ? null : (totals[ust.id] > totals[alt.id] ? ust.id : alt.id);
@@ -821,9 +829,11 @@ function tavlaEkrani(tid, durum, yonetici) {
       ${kutu(alt)}
     </section>
     ${yonetici ? `<p class="kucuk orta">Eli alanın artısına bas. Mars için iki kez bas.</p>
-      <button class="btn ana buyuk" data-bitir>Oyunu bitir</button>` : `<div class="banner-yeri" data-reklam="canli"></div>`}`);
+      <button class="btn ana buyuk" data-bitir>Oyunu bitir</button>` : `${benOyuncuyum ? `<button class="btn ince" data-yer-devret>Yerimi devret</button>` : ""}<div class="banner-yeri" data-reklam="canli"></div>`}
+    ${devirNotu(units)}`);
 
   onayBagla(tid, durum);
+  $app.querySelector("[data-yer-devret]")?.addEventListener("click", () => yerDevretSec(tid, durum));
   if (!yonetici) {
     $app.querySelector("[data-devral]")?.addEventListener("click", () => {
       updateDoc(doc(db, "tables", tid), { adminUid: kullanici.uid, adminName: kullanici.displayName || "Oyuncu", adminSeenAt: serverTimestamp() })
@@ -843,7 +853,9 @@ function tavlaEkrani(tid, durum, yonetici) {
   $app.querySelector("[data-bitir]").onclick = () => oyunuBitir(tid, durum);
   $app.querySelector("[data-menu]").onclick = () => modalAc(`
       <button class="btn" data-devret>Yöneticiyi değiştir</button>
+      <button class="btn" data-yer>Yer devret</button>
       <button class="btn ince" data-kapat>Kapat</button>`, (m) => {
+    m.querySelector("[data-yer]").onclick = () => yerDevretSec(tid, durum);
     m.querySelector("[data-devret]").onclick = () => yoneticiDevret(tid, durum);
     m.querySelector("[data-kapat]").onclick = modalKapat;
   });
@@ -854,8 +866,8 @@ function tavlaEkrani(tid, durum, yonetici) {
 function onaycilar(durum) {
   const t = durum.table;
   return birimler(t, durum.players).flatMap((u) => u.uyeler)
-    .filter((p) => !p.guest && p.id !== t.adminUid && (t.playerUids || []).includes(p.id) && durum.onayIste[p.id] !== false)
-    .map((p) => p.id);
+    .filter((p) => !p.guest && oturan(p) !== t.adminUid && (t.playerUids || []).includes(oturan(p)) && durum.onayIste[oturan(p)] !== false)
+    .map(oturan);
 }
 
 function elEkle(tid, durum, scores) {
@@ -1184,9 +1196,124 @@ function elGirisi(tid, durum, units, el) {
   });
 }
 
+// 12. Yer devri: oyunun ortasında giden oyuncunun koltuğuna başkası oturur.
+// Puan koltukta kalır; QR'ı okutan kişi o koltuğa geçer, sonraki eller ona yazılır.
+function devirYazisi(p) {
+  return (p.devirler || []).map((d) => `${d.ad} → ${p.name}${d.elden > 1 ? ` (${d.elden}. elden)` : ""}`).slice(-1);
+}
+
+function devirNotu(units) {
+  const yazilar = units.flatMap((u) => u.uyeler.flatMap(devirYazisi));
+  return yazilar.length ? `<p class="kucuk orta devir-not">${yazilar.map(esc).join(" · ")}</p>` : "";
+}
+
+// Yerini devredebilecek koltuklar: kendi koltuğum; yöneticiysem hepsi
+function devredilebilir(durum) {
+  const yonetici = kullanici?.uid === durum.table.adminUid;
+  return birimler(durum.table, durum.players).flatMap((u) => u.uyeler)
+    .filter((p) => yonetici || oturan(p) === kullanici?.uid);
+}
+
+function yerDevretSec(tid, durum) {
+  const koltuklar = devredilebilir(durum);
+  if (koltuklar.length === 1) return devirQR(tid, durum, koltuklar[0]);
+  modalAc(`
+    <h2>Kimin yeri devredilsin?</h2>
+    ${koltuklar.map((p) => `<button class="btn" data-koltuk="${esc(p.id)}">${esc(p.name)}</button>`).join("")}
+    <button class="btn ince" data-kapat>Vazgeç</button>`, (m) => {
+    m.querySelector("[data-kapat]").onclick = modalKapat;
+    m.querySelectorAll("[data-koltuk]").forEach((b) => b.onclick = () => devirQR(tid, durum, koltuklar.find((p) => p.id === b.dataset.koltuk)));
+  });
+}
+
+async function devirQR(tid, durum, p) {
+  const key = rastgele(16);
+  try {
+    await setDoc(doc(db, "tables", tid, "devir", key), {
+      koltuk: p.id, kimden: oturan(p), kimdenAd: p.name, olusturan: kullanici.uid,
+      expiresAt: Timestamp.fromMillis(Date.now() + DEVIR_GECERLILIK_MS),
+    });
+  } catch (e) { return bildirim(hataYaz(e)); }
+  const url = `${location.origin}${location.pathname}#/d/${tid}/${key}`;
+  const qr = window.qrcode(0, "M");
+  qr.addData(url);
+  qr.make();
+  const ilkOturan = oturan(p) || p.name;
+  modalAc(`
+    <h2>${esc(p.name.split(" ")[0])} yerini devrediyor</h2>
+    <div class="qr-kutu">${qr.createSvgTag({ cellSize: 8, margin: 16, scalable: true, alt: "Yer devri QR kodu" })}</div>
+    <p class="kucuk orta">Yerine geçecek kişi bu QR'ı okutunca ${esc(p.name.split(" ")[0])}'in koltuğuna oturur. Puan aynen kalır, sonraki eller ona yazılır. QR 10 dakika geçerli.</p>
+    <button class="btn ince" data-kapat>Vazgeç</button>`, (m) => {
+    m.querySelector("[data-kapat]").onclick = () => { deleteDoc(doc(db, "tables", tid, "devir", key)).catch(() => {}); modalKapat(); };
+  });
+  // yeni kişi oturunca pencere kendiliğinden kapanır
+  const bitir = onSnapshot(doc(db, "tables", tid, "players", p.id), (snap) => {
+    const yeni = snap.data();
+    if (yeni && (yeni.oturan || snap.id) !== ilkOturan && yeni.devirKey === key) {
+      bitir();
+      modalKapat();
+      bildirim(`${yeni.name} masaya oturdu.`);
+    }
+  }, () => {});
+  temizlik.push(bitir);
+}
+
+// QR'dan gelen: koltuğa otur
+async function devralEkrani(tid, key) {
+  ekran(`<div class="yukleniyor">Yer devri açılıyor…</div>`);
+  const masayaGit = () => { history.replaceState(null, "", `#/m/${tid}`); yonlendir(); };
+  if (!kullanici) {
+    ekran(`
+      <section class="kart orta">
+        <span class="logo">TABELA</span>
+        <h1>Masaya otur</h1>
+        <p>Birinin yerine oyuna devam etmek için giriş yap.</p>
+        ${girisButonu("Google ile giriş yap ve otur")}
+      </section>`);
+    girisBagla();
+    return; // giriş olunca oturum dinleyicisi bu ekranı yeniden çizer
+  }
+  const hata = (metin) => ekran(`<section class="kart orta"><h1>Oturamadın</h1><p>${esc(metin)}</p><a class="btn" href="#/m/${tid}">Tabelaya bak</a></section>`);
+  try {
+    const [ts, ds, ps, hs] = await Promise.all([
+      getDoc(doc(db, "tables", tid)),
+      getDoc(doc(db, "tables", tid, "devir", key)),
+      getDocs(collection(db, "tables", tid, "players")),
+      getDocs(collection(db, "tables", tid, "hands")),
+    ]);
+    if (!ts.exists()) return hata("Bu masa bulunamadı.");
+    const t = ts.data();
+    if (t.status !== "active") return hata("Bu oyun artık sürmüyor.");
+    if (!ds.exists() || ms(ds.data().expiresAt) < Date.now()) return hata("Bu QR kullanılmış ya da süresi dolmuş. Yerini devreden kişiden yeni QR isteyebilirsin.");
+    const d = ds.data();
+    const oyuncular = ps.docs.map((x) => ({ id: x.id, ...x.data() }));
+    if (oyuncular.some((p) => oturan(p) === kullanici.uid)) return masayaGit(); // zaten masada
+    const koltuk = oyuncular.find((p) => p.id === d.koltuk);
+    if (!koltuk) return hata("Bu koltuk masada yok.");
+    const elden = hs.docs.filter((h) => etkinSkor(h.data())).length + 1;
+    const ben = kullanici.displayName || "Oyuncu";
+    const batch = writeBatch(db);
+    batch.update(doc(db, "tables", tid, "players", d.koltuk), {
+      name: ben, photo: kullanici.photoURL || "", oturan: kullanici.uid, guest: false, devirKey: key,
+      devirler: arrayUnion({ ad: koltuk.name, uid: oturan(koltuk), elden }),
+    });
+    const masaVeri = { playerUids: arrayUnion(kullanici.uid), devirKoltuk: d.koltuk, devirKey: key };
+    if (d.kimden) masaVeri.devredenUids = arrayUnion(d.kimden);
+    if (d.kimden && t.adminUid === d.kimden) Object.assign(masaVeri, { adminUid: kullanici.uid, adminName: ben, adminSeenAt: serverTimestamp() });
+    batch.update(doc(db, "tables", tid), masaVeri);
+    batch.delete(doc(db, "tables", tid, "devir", key));
+    await batch.commit();
+    bildirim(`${koltuk.name.split(" ")[0]}'in yerine oturdun.`);
+    masayaGit();
+  } catch (e) {
+    console.error(e);
+    hata(e?.code === "permission-denied" ? "QR'ın süresi dolmuş olabilir. Yerini devreden kişiden yeni QR isteyebilirsin." : hataYaz(e));
+  }
+}
+
 // 11. Yöneticiyi değiştir
 function yoneticiDevret(tid, durum) {
-  const adaylar = durum.players.filter((p) => !p.guest && p.id !== durum.table.adminUid);
+  const adaylar = durum.players.filter((p) => oturan(p) && oturan(p) !== durum.table.adminUid);
   modalAc(`
     <h2>Yöneticiyi değiştir</h2>
     ${adaylar.length ? adaylar.map((p) => `<button class="btn" data-aday="${p.id}">${esc(p.name)}</button>`).join("") : `<p class="kucuk">Masada yöneticiliği alabilecek başka oyuncu yok.</p>`}
@@ -1195,7 +1322,7 @@ function yoneticiDevret(tid, durum) {
     m.querySelectorAll("[data-aday]").forEach((b) => b.onclick = async () => {
       const p = adaylar.find((x) => x.id === b.dataset.aday);
       try {
-        await updateDoc(doc(db, "tables", tid), { adminUid: p.id, adminName: p.name, adminSeenAt: serverTimestamp() });
+        await updateDoc(doc(db, "tables", tid), { adminUid: oturan(p), adminName: p.name, adminSeenAt: serverTimestamp() });
         modalKapat();
         bildirim(`Yönetici artık ${p.name}.`);
       } catch (e) { bildirim(hataYaz(e)); }
@@ -1223,7 +1350,7 @@ async function oyunuBitir(tid, durum) {
     if (!(d > 0)) return;
     const k = elKazanani(t, units, h);
     if (!k) return;
-    const uids = k.uyeler.filter((p) => !p.guest).map((p) => p.id);
+    const uids = k.uyeler.map(oturan).filter(Boolean);
     if (!hizliEl || d < hizliEl.ms) hizliEl = { ms: d, ad: k.ad, uids };
     const o = (elSureleri[k.id] ||= { ad: k.ad, uids, toplam: 0, adet: 0 });
     o.toplam += d; o.adet++;
@@ -1235,8 +1362,10 @@ async function oyunuBitir(tid, durum) {
       status: "finished",
       finishedAt: serverTimestamp(),
       finalTotals: totals,
-      winnerUids: galipler.flatMap((u) => u.uyeler.filter((p) => !p.guest).map((p) => p.id)),
-      sonuc: sira.map((u) => ({ id: u.id, ad: u.ad, puan: totals[u.id], uids: u.uyeler.filter((p) => !p.guest).map((p) => p.id) })),
+      // galibiyet koltukta oyunu bitirene sayılır
+      winnerUids: galipler.flatMap((u) => u.uyeler.map(oturan).filter(Boolean)),
+      sonuc: sira.map((u) => ({ id: u.id, ad: u.ad, puan: totals[u.id], uids: u.uyeler.map(oturan).filter(Boolean),
+        devir: u.uyeler.flatMap((p) => devirYazisi(p)) })),
       elSayisi: durum.hands.length,
       dogrulanmis: !durum.players.some((p) => p.guest),
     });
@@ -1285,6 +1414,7 @@ function rapor(tid, durum) {
               </div>`).join("")}
           </div>
           <p class="kucuk">${durum.hands.length} el · ${tarihYaz(t.finishedAt)}${t.dogrulanmis === false ? " · misafirli maç" : ""}</p>
+          ${devirNotu(units)}
         </section>
         ${tavla || sira.length <= 2 ? "" : `<section class="kart">
           <ol class="siralama">${sira.map((u) => `<li><span>${esc(u.ad)}</span><strong>${totals[u.id]}</strong></li>`).join("")}</ol>
@@ -1435,7 +1565,7 @@ async function masalarim() {
   // devam eden: başlamış ama bitirilmemiş; yönetip oynamadığım masalar da dahil
   const gorulen = new Set();
   const devam = [...oynadigim, ...y.docs.map((d) => ({ id: d.id, ...d.data() })).filter((t) => !gizli.has(t.id))]
-    .filter((t) => t.status === "active" && !gorulen.has(t.id) && gorulen.add(t.id))
+    .filter((t) => t.status === "active" && !(t.devredenUids || []).includes(kullanici.uid) && !gorulen.has(t.id) && gorulen.add(t.id))
     .sort((a, b) => ms(b.startedAt || b.createdAt) - ms(a.startedAt || a.createdAt));
   return { bitmis, devam };
 }
@@ -1532,7 +1662,8 @@ async function gecmisEkrani() {
 
   // istatistik sadece misafirsiz (doğrulanmış) maçlardan
   const stat = {};
-  maclar.filter((t) => t.dogrulanmis !== false).forEach((t) => {
+  // yerini devredip ayrıldığı maçlar istatistiğe girmez; galibiyet koltukta bitirene sayılır
+  maclar.filter((t) => t.dogrulanmis !== false && !(t.devredenUids || []).includes(kullanici.uid)).forEach((t) => {
     const s = (stat[t.gameName] ||= { oyun: 0, galibiyet: 0 });
     s.oyun++;
     if ((t.winnerUids || []).includes(kullanici.uid)) s.galibiyet++;
