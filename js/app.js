@@ -1005,6 +1005,15 @@ function elGirisi(tid, durum, units, el) {
     const $deger = m.querySelector("[data-tus-deger]");
     const $kim = m.querySelector("[data-tus-kim]");
     let tamponGirdi = null;
+    // Bu elden önceki, sayılan son eldeki puan (yoksa null)
+    const oncekiPuan = (id) => {
+      const sira = el ? durum.hands.indexOf(el) : durum.hands.length;
+      for (let i = sira - 1; i >= 0; i--) {
+        const sk = durum.hands[i].scores;
+        if (sk && sk[id] != null) return Number(sk[id]);
+      }
+      return null;
+    };
     const aktifYap = (inp) => {
       if (!inp) return;
       sonOdak = inp;
@@ -1017,7 +1026,9 @@ function elGirisi(tid, durum, units, el) {
       const u = units.find((x) => girdi(x.id) === inp);
       $kim.textContent = u ? u.ad : "";
       $deger.value = inp.value;
-      $deger.placeholder = inp.placeholder;
+      // ipucu olarak oyuncunun bir önceki eldeki puanı
+      const onceki = u ? oncekiPuan(u.id) : null;
+      $deger.placeholder = onceki == null ? "0" : String(onceki).replace("-", "−");
       $tt.classList.add("acik");
       $tt.setAttribute("aria-hidden", "false");
       inp.closest(".el-satir").scrollIntoView?.({ block: "nearest", behavior: "smooth" });
