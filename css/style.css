@@ -149,12 +149,24 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
 }
 .el-satir.aktif input { border-color: var(--yesil); box-shadow: 0 0 0 2px var(--yesil-acik); }
 .el-satir input[readonly] { caret-color: transparent; cursor: pointer; }
-.tus-takimi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 8px; }
-.tus { height: 54px; border-radius: 12px; border: 1px solid var(--cizgi); background: var(--kart); color: var(--metin); font: inherit; font-size: 1.45rem; font-weight: 600; cursor: pointer; touch-action: manipulation; user-select: none; }
+.tus-takimi {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0 auto; max-width: 560px;
+  background: var(--kart); border-top: 1px solid var(--cizgi); border-radius: 16px 16px 0 0;
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 20px rgba(0,0,0,.18);
+  transform: translateY(110%); transition: transform .2s ease; visibility: hidden;
+}
+.tus-takimi.acik { transform: translateY(0); visibility: visible; }
+.tus-ust { display: flex; gap: 8px; align-items: stretch; margin-bottom: 8px; }
+.tus-ekran { flex: 1; display: flex; flex-direction: column; justify-content: center; border: 2px solid var(--yesil); border-radius: 12px; padding: 4px 12px; background: var(--zemin); min-width: 0; }
+.tus-ekran small { font-size: .78rem; color: var(--ikincil); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tus-ekran input { border: 0; background: none; color: var(--metin); font: inherit; font-size: 1.6rem; font-weight: 700; text-align: right; width: 100%; padding: 0; outline: none; }
+.tus-izgara { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tus { height: 54px; border-radius: 12px; border: 1px solid var(--cizgi); background: var(--zemin); color: var(--metin); font: inherit; font-size: 1.45rem; font-weight: 600; cursor: pointer; touch-action: manipulation; user-select: none; }
+.tus-ust .tus { width: 64px; height: auto; min-height: 58px; }
 .tus:active { background: var(--yesil-acik); }
 .tus.islem { background: var(--yesil-acik); }
-.tus.genis { grid-column: span 2; }
-.tus.ok { background: var(--yesil); color: #fff; border-color: var(--yesil); }
+.tus.ok { background: var(--yesil); color: #fff; border-color: var(--yesil); width: 84px; }
+.modal-kutu:has(.tus-takimi.acik) { padding-bottom: 340px; }
 .isaret { width: 48px; height: 48px; border-radius: 10px; border: 1px solid var(--cizgi); background: var(--yesil-acik); color: var(--metin); font-size: 1.3rem; }
 
 .galip h1 { margin-top: 10px; }

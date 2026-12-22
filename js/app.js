@@ -948,13 +948,19 @@ function elGirisi(tid, durum, units, el) {
           <input name="${esc(u.id)}" type="text" inputmode="none" readonly autocomplete="off" placeholder="${varsayilanIsaret === "−" ? "−0" : "0"}" value="${el ? ilkDeger(el.scores?.[u.id]) : ""}">
         </label>`).join("")}
       <p class="kucuk">Boş bırakılan 0 sayılır.${eksi ? " Yazılan sayı düşülür, artı yazmak için + tuşuna bas." : " Eksi yazmak için − tuşuna bas."}</p>
-      <div class="tus-takimi" role="group" aria-label="Sayı tuşları">
-        ${["1", "2", "3", "−", "4", "5", "6", "+", "7", "8", "9", "⌫"].map((t) => `<button type="button" class="tus ${/\d/.test(t) ? "" : "islem"}" data-tus="${t}"${t === "⌫" ? ' aria-label="Sil"' : ""}>${t}</button>`).join("")}
-        <button type="button" class="tus genis" data-tus="0">0</button>
-        <button type="submit" class="tus ok genis">OK</button>
-      </div>
       <div class="satir">
         ${el ? `<button type="button" class="btn tehlike" data-sil>Eli sil</button>` : `<button type="button" class="btn ince" data-vazgec>Vazgeç</button>`}
+        <button type="submit" class="btn ana">Kaydet</button>
+      </div>
+      <div class="tus-takimi" data-tus-takimi aria-hidden="true">
+        <div class="tus-ust">
+          <label class="tus-ekran"><small data-tus-kim></small><input data-tus-deger type="text" inputmode="none" readonly placeholder="0"></label>
+          <button type="button" class="tus islem" data-tus="⌫" aria-label="Sil">⌫</button>
+          <button type="button" class="tus ok" data-tus-ok>OK</button>
+        </div>
+        <div class="tus-izgara" role="group" aria-label="Sayı tuşları">
+          ${["1", "2", "3", "4", "5", "6", "7", "8", "9", "−", "0", "+"].map((t) => `<button type="button" class="tus ${/\d/.test(t) ? "" : "islem"}" data-tus="${t}">${t}</button>`).join("")}
+        </div>
       </div>
     </form>`, (m) => {
     const $f = m.querySelector("#el-form");
@@ -986,41 +992,67 @@ function elGirisi(tid, durum, units, el) {
     const bitenGuncelle = () => {
       m.querySelectorAll("[data-bitti]").forEach((b) => b.classList.toggle("secili", b.dataset.bitti === biten));
       units.forEach((u) => { girdi(u.id).disabled = yazim === "alir" && u.id === biten; });
-      if (sonOdak?.disabled) aktifYap(units.map((u) => girdi(u.id)).find((i) => !i.disabled));
+      if (tamponGirdi?.disabled) tusKapat();
       if (yazim === "alir" && biten) {
         const t = units.filter((u) => u.id !== biten).reduce((a, u) => a + Math.abs(oku(u).n || 0), 0);
         girdi(biten).value = "+" + t;
       }
     };
 
-    // Telefonun klavyesi açılmaz: dokunulan satır seçilir, sayı alttaki tuşlarla yazılır
+    // Telefonun klavyesi açılmaz: oyuncunun satırına dokununca alttan Tabela'nın tuş takımı çıkar.
+    // Yazılan sayı tuşların üstündeki kutuda görünür, OK'ye basınca dokunulan oyuncuya yazılır.
+    const $tt = m.querySelector("[data-tus-takimi]");
+    const $deger = m.querySelector("[data-tus-deger]");
+    const $kim = m.querySelector("[data-tus-kim]");
+    let tamponGirdi = null;
     const aktifYap = (inp) => {
-      if (!inp || inp.disabled) return;
+      if (!inp) return;
       sonOdak = inp;
       units.forEach((u) => girdi(u.id).closest(".el-satir").classList.toggle("aktif", girdi(u.id) === inp));
     };
+    const tusAc = (inp) => {
+      if (!inp || inp.disabled) return;
+      aktifYap(inp);
+      tamponGirdi = inp;
+      const u = units.find((x) => girdi(x.id) === inp);
+      $kim.textContent = u ? u.ad : "";
+      $deger.value = inp.value;
+      $deger.placeholder = inp.placeholder;
+      $tt.classList.add("acik");
+      $tt.setAttribute("aria-hidden", "false");
+      inp.closest(".el-satir").scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    };
+    const tusKapat = () => {
+      tamponGirdi = null;
+      $tt.classList.remove("acik");
+      $tt.setAttribute("aria-hidden", "true");
+      units.forEach((u) => girdi(u.id).closest(".el-satir").classList.remove("aktif"));
+    };
     units.forEach((u) => {
       const inp = girdi(u.id);
-      inp.addEventListener("focus", () => aktifYap(inp));
-      inp.closest(".el-satir").addEventListener("click", () => aktifYap(inp));
+      inp.closest(".el-satir").addEventListener("click", (e) => { e.preventDefault(); tusAc(inp); });
       inp.addEventListener("input", () => { sonKisi(); if (yazim === "alir") bitenGuncelle(); });
     });
-    aktifYap(sonOdak);
+    sonOdak = units[0] && girdi(units[0].id);
 
     m.querySelectorAll("[data-tus]").forEach((b) => b.onclick = () => {
-      const inp = sonOdak;
-      if (!inp || inp.disabled) return;
+      if (!tamponGirdi) return;
       const t = b.dataset.tus;
-      let v = inp.value;
+      let v = $deger.value;
       const isaret = /^[+-]/.test(v) ? v[0] : "";
       const rakam = v.replace(/^[+-]/, "");
       if (t === "⌫") v = v.slice(0, -1);
       else if (t === "−") v = "-" + rakam;
       else if (t === "+") v = "+" + rakam;
       else if (rakam.length < 6) v = isaret + (rakam === "0" ? "" : rakam) + t;
-      inp.value = v;
-      inp.dispatchEvent(new Event("input"));
+      $deger.value = v;
     });
+    m.querySelector("[data-tus-ok]").onclick = () => {
+      if (!tamponGirdi) return;
+      tamponGirdi.value = $deger.value;
+      tamponGirdi.dispatchEvent(new Event("input"));
+      tusKapat();
+    };
 
     // Hazır düğmeler ("herkes")
     m.querySelectorAll("[data-hizli]").forEach((b) => b.onclick = () => {
@@ -1049,6 +1081,7 @@ function elGirisi(tid, durum, units, el) {
         sonOdak.value = d.isaretli ? (d.deger < 0 ? String(d.deger) : "+" + d.deger) : String(Math.abs(d.deger));
       }
       sonKisi();
+      if (tamponGirdi === sonOdak) $deger.value = sonOdak.value;
     });
 
     // "dusurur": ne olduğunu seç, kimin yaptığına dokun
