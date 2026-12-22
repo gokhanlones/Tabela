@@ -384,3 +384,7 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
 .vs-oyuncu.kazanan .vs-skor { color: var(--yesil); }
 @media (prefers-color-scheme: dark) { .vs-oyuncu.kazanan .vs-skor { color: var(--altin); } }
 .vs-ara { align-self: center; margin-top: -40px; font-weight: 800; color: var(--ikincil); font-size: 1.1rem; }
+
+.devir-not { margin-top: 8px; }
+.qr-kutu { max-width: 280px; margin: 8px auto; background: #fff; border-radius: 12px; }
+.qr-kutu svg { display: block; width: 100%; height: auto; }

@@ -16,7 +16,7 @@ service cloud.firestore {
       allow create: if girisli()
         && request.resource.data.adminUid == request.auth.uid
         && request.resource.data.status == 'lobby';
-      allow update: if yonetici() || katilma() || devralma();
+      allow update: if yonetici() || katilma() || devralma() || yerAlmaMasa();
       allow delete: if false;
 
       function yonetici() { return girisli() && request.auth.uid == resource.data.adminUid; }
@@ -34,9 +34,49 @@ service cloud.firestore {
       function devralma() {
         return girisli() && resource.data.status == 'active'
           && request.auth.uid in resource.data.playerUids
+          && !(request.auth.uid in resource.data.get('devredenUids', []))
           && request.time > resource.data.adminSeenAt + duration.value(2, 'm')
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adminUid', 'adminName', 'adminSeenAt'])
           && request.resource.data.adminUid == request.auth.uid;
+      }
+
+      // yer devri: devir QR'ını okutan, koltuğa oturduğu aynı yazmada kendini masaya ekler;
+      // koltuğu devreden yöneticiyse yöneticilik de yeni oturana geçer
+      function yerAlmaMasa() {
+        let yeni = request.resource.data;
+        let k = yeni.devirKoltuk;
+        let d = get(/databases/$(db)/documents/tables/$(tid)/devir/$(yeni.devirKey)).data;
+        let eklenen = yeni.playerUids.toSet().difference(resource.data.playerUids.toSet());
+        let devreden = yeni.get('devredenUids', []).toSet().difference(resource.data.get('devredenUids', []).toSet());
+        return girisli() && resource.data.status == 'active'
+          && yeni.diff(resource.data).affectedKeys().hasOnly(['playerUids', 'devredenUids', 'adminUid', 'adminName', 'adminSeenAt', 'devirKoltuk', 'devirKey'])
+          && d.koltuk == k && request.time < d.expiresAt
+          && getAfter(/databases/$(db)/documents/tables/$(tid)/players/$(k)).data.get('oturan', '') == request.auth.uid
+          && yeni.playerUids.hasAll(resource.data.playerUids) && eklenen.hasOnly([request.auth.uid])
+          && (devreden.size() == 0 || devreden.hasOnly([d.kimden]))
+          && (yeni.adminUid == resource.data.adminUid
+              || (resource.data.adminUid == d.kimden && yeni.adminUid == request.auth.uid));
+      }
+
+      match /devir/{key} {
+        // anahtarı bilen girişli kişi okur (liste yok)
+        allow get: if girisli();
+        // koltukta oturan kendi yerini, yönetici herhangi bir koltuğu devre açar
+        allow create: if girisli() && masa(tid).status == 'active' && devirAcabilir();
+        allow delete: if girisli() && (request.auth.uid == masa(tid).adminUid
+          || getAfter(/databases/$(db)/documents/tables/$(tid)/players/$(resource.data.koltuk)).data.get('oturan', '') == request.auth.uid
+          || resource.data.olusturan == request.auth.uid);
+
+        function devirAcabilir() {
+          let y = request.resource.data;
+          let p = get(/databases/$(db)/documents/tables/$(tid)/players/$(y.koltuk)).data;
+          let oturan = p.get('guest', false) == true ? null : p.get('oturan', y.koltuk);
+          return y.keys().hasOnly(['koltuk', 'kimden', 'kimdenAd', 'olusturan', 'expiresAt'])
+            && y.olusturan == request.auth.uid
+            && y.kimden == oturan
+            && y.expiresAt < request.time + duration.value(15, 'm')
+            && (request.auth.uid == masa(tid).adminUid || request.auth.uid == oturan);
+        }
       }
 
       match /players/{pid} {
@@ -52,8 +92,18 @@ service cloud.firestore {
                   || request.resource.data.joinKey == katilmaAnahtari(tid).prevKey)
               && request.time < katilmaAnahtari(tid).expiresAt)
         );
-        allow update: if girisli() && request.auth.uid == masa(tid).adminUid;
+        allow update: if girisli() && (request.auth.uid == masa(tid).adminUid || yerAlma());
         allow delete: if girisli() && request.auth.uid == masa(tid).adminUid && masa(tid).status == 'lobby';
+
+        // devir QR'ını okutan koltuğa oturur: puan koltukta kalır, ad, foto ve oturan değişir
+        function yerAlma() {
+          let yeni = request.resource.data;
+          let d = get(/databases/$(db)/documents/tables/$(tid)/devir/$(yeni.devirKey)).data;
+          return girisli() && masa(tid).status == 'active'
+            && d.koltuk == pid && request.time < d.expiresAt
+            && yeni.oturan == request.auth.uid && yeni.guest == false
+            && yeni.diff(resource.data).affectedKeys().hasOnly(['name', 'photo', 'oturan', 'guest', 'devirKey', 'devirler']);
+        }
       }
 
       match /hands/{hid} {
