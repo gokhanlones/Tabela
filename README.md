@@ -13,6 +13,7 @@ Uygulamada oyun kuralı yok: kağıt tabela gibi çalışır. Oyuncunun puanı =
 - `js/share.js`: oyun sonu paylaşım resmi (telefonda üretilir).
 - `firestore.rules`: Firestore güvenlik kuralları.
 - `vendor/qrcode.js`: QR üretici (Kazuhiko Arase, MIT lisansı).
+- `vendor/jsQR.js`: QR okuyucu yedeği (cozmo/jsQR, Apache 2.0 lisansı). Uygulamadaki QR okut düğmesi önce Chrome'un kendi okuyucusunu kullanır; o yoksa bu dosya yüklenir.
 - `.github/workflows/pages.yml`: `main` dalına her gönderimde siteyi GitHub Pages'e yayınlar.
 
 ## Firebase kurulumu
@@ -30,8 +31,8 @@ Uygulamada oyun kuralı yok: kağıt tabela gibi çalışır. Oyuncunun puanı =
 - `tables/{tableId}`: yönetici, oyun, ayarlar, durum (`lobby`, `active`, `finished`), `playerUids`, sonuç
 - `tables/{tableId}/players/{id}`: oyuncular (misafirler `g_` ile başlar)
 - `tables/{tableId}/hands/{handId}`: her elin sayıları
-- `tables/{tableId}/private/join`: 30 saniyede bir yenilenen QR anahtarı (sadece yönetici okur)
+- `tables/{tableId}/private/join`: 30 saniyede bir yenilenen QR anahtarı (sadece yönetici okur). Bitiş zamanı yöneticinin telefon saati ile sunucu saati arasındaki fark hesaba katılarak yazılır; telefonun saati geri olsa da QR çalışır.
 
 ## Sürüm numarası
 
-`index.html` ve `js/*.js` içindeki dosya adreslerinin sonunda `?v=21r` gibi bir sürüm var. Her değişiklikte bu değer hepsinde birlikte artırılır; böylece telefonlar eski dosyayı önbellekten getirmez.
+`index.html` ve `js/*.js` içindeki dosya adreslerinin sonunda `?v=22r` gibi bir sürüm var. Her değişiklikte bu değer hepsinde birlikte artırılır; böylece telefonlar eski dosyayı önbellekten getirmez.

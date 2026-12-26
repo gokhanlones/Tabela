@@ -388,3 +388,10 @@ code { background: var(--yesil-acik); padding: 1px 4px; border-radius: 4px; }
 .devir-not { margin-top: 8px; }
 .qr-kutu { max-width: 280px; margin: 8px auto; background: #fff; border-radius: 12px; }
 .qr-kutu svg { display: block; width: 100%; height: auto; }
+
+/* QR okut */
+.qr-okut-btn { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0 4px; }
+.btn svg { vertical-align: middle; flex-shrink: 0; }
+.tarayici { position: relative; width: 100%; max-width: 420px; aspect-ratio: 1; margin: 8px auto; border-radius: 16px; overflow: hidden; background: #000; }
+.tarayici video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tarayici-cerceve { position: absolute; inset: 14%; border: 3px solid rgba(255,255,255,.9); border-radius: 14px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); pointer-events: none; }

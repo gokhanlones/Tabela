@@ -1,10 +1,10 @@
 import {
   auth, db, ayarEksik, oturumDinle, googleIleGiris, cikis,
-  doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
+  doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, getDocFromServer,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
-} from "./fb.js?v=21r";
-import { OYUNLAR, GRUPLAR, hizliCoz, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=21r";
-import { resimUret, paylas } from "./share.js?v=21r";
+} from "./fb.js?v=22r";
+import { OYUNLAR, GRUPLAR, hizliCoz, oyunBul, tavlaMi, birimler, toplamlar, siralama, bitisUyarisi, etkinSkor, elKazanani } from "./games.js?v=22r";
+import { resimUret, paylas } from "./share.js?v=22r";
 
 const $app = document.getElementById("app");
 const $modal = document.getElementById("modal");
@@ -28,6 +28,34 @@ const ms = (t) => (t?.toMillis ? t.toMillis() : 0);
 const tarihYaz = (t) => (t?.toDate ? t.toDate().toLocaleDateString("tr-TR", { day: "numeric", month: "long" }) : "");
 const git = (h) => { if (location.hash === h) yonlendir(); else location.hash = h; };
 const siteAdi = () => (location.host + location.pathname).replace(/\/(index\.html)?$/, "");
+
+// Telefon saati ile Firebase sunucu saati arasındaki fark (ms).
+// QR ve yer devri anahtarlarının bitiş zamanı yöneticinin telefon saatiyle yazılıyor, kurallar ise
+// sunucu saatiyle karşılaştırıyor. Telefonun saati elle ayarlanmış ve geri kalmışsa anahtar daha
+// yazıldığı anda "süresi dolmuş" sayılıyordu. Fark bir kez ölçülür ve hesaba katılır.
+let farkSozu = null;
+let farkUid = null;
+function sunucuFarki() {
+  if (!kullanici) return Promise.resolve(0);
+  if (farkSozu && farkUid === kullanici.uid) return farkSozu;
+  farkUid = kullanici.uid;
+  const ref = doc(db, "users", kullanici.uid);
+  const olc = (async () => {
+    const t0 = Date.now();
+    await setDoc(ref, { saatOlcum: serverTimestamp() }, { merge: true });
+    const t1 = Date.now();
+    const sunucu = ms((await getDocFromServer(ref)).data()?.saatOlcum);
+    return sunucu ? Math.round(sunucu - (t0 + t1) / 2) : 0;
+  })();
+  // ölçüm uzarsa QR beklemesin: 6 saniyede sonuç yoksa fark 0 sayılır, sonraki çağrı yeniden ölçer
+  farkSozu = Promise.race([olc, new Promise((_, red) => setTimeout(() => red(new Error("zaman aşımı")), 6000))])
+    .catch((e) => { console.warn("saat farkı ölçülemedi", e); farkSozu = null; return 0; });
+  return farkSozu;
+}
+const farkYaz = (f) => {
+  const dk = Math.round(Math.abs(f) / 60_000);
+  return dk >= 1 ? `${dk} dakika` : `${Math.round(Math.abs(f) / 1000)} saniye`;
+};
 
 function temizle() {
   temizlik.forEach((f) => { try { f(); } catch {} });
@@ -111,6 +139,122 @@ function uygulamaIciUyari() {
     </section>`);
 }
 
+// ---------- QR okut: uygulama içinden kamerayla katılma ----------
+// Chrome'un kendi QR çözücüsü (BarcodeDetector) varsa o kullanılır; yoksa (ör. iPhone Safari)
+// vendor/jsQR.js gerektiğinde yüklenir. Sadece bu sitenin katılma ve yer devri QR'ları açılır.
+let jsqrSozu = null;
+function jsqrYukle() {
+  if (window.jsQR) return Promise.resolve(window.jsQR);
+  if (!jsqrSozu) {
+    jsqrSozu = new Promise((ok, red) => {
+      const s = document.createElement("script");
+      s.src = "vendor/jsQR.js?v=22r";
+      s.onload = () => (window.jsQR ? ok(window.jsQR) : red(new Error("jsQR yok")));
+      s.onerror = () => { jsqrSozu = null; red(new Error("jsQR yüklenemedi")); };
+      document.head.appendChild(s);
+    });
+  }
+  return jsqrSozu;
+}
+
+async function qrCozucu() {
+  if ("BarcodeDetector" in window) {
+    try {
+      const turler = (await window.BarcodeDetector.getSupportedFormats?.()) || [];
+      if (turler.includes("qr_code")) {
+        const d = new window.BarcodeDetector({ formats: ["qr_code"] });
+        return async (video) => (await d.detect(video))[0]?.rawValue || null;
+      }
+    } catch { /* yedeğe geç */ }
+  }
+  const jsQR = await jsqrYukle();
+  const tuval = document.createElement("canvas");
+  const ctx = tuval.getContext("2d", { willReadFrequently: true });
+  return async (video) => {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return null;
+    const olcek = Math.min(1, 720 / Math.max(w, h));
+    tuval.width = Math.round(w * olcek);
+    tuval.height = Math.round(h * olcek);
+    ctx.drawImage(video, 0, 0, tuval.width, tuval.height);
+    const img = ctx.getImageData(0, 0, tuval.width, tuval.height);
+    return jsQR(img.data, img.width, img.height, { inversionAttempts: "attemptBoth" })?.data || null;
+  };
+}
+
+// Okunan yazı bu sitenin katılma (#/k/...) ya da yer devri (#/d/...) adresiyse gidilecek yolu verir.
+function tabelaQRYolu(metin) {
+  let u;
+  try { u = new URL(String(metin || "").trim()); } catch { return null; }
+  const kok = (x) => (x.origin + x.pathname.replace(/index\.html$/, "").replace(/\/$/, "")).toLowerCase();
+  if (kok(u) !== kok(location)) return null;
+  const m = u.hash.match(/^#\/(k|d)\/([A-Za-z0-9]{1,40})\/([a-z0-9]{1,40})$/);
+  return m ? `#/${m[1]}/${m[2]}/${m[3]}` : null;
+}
+
+function qrDugmeleriBagla(kok = $app) {
+  kok.querySelectorAll("[data-qr-okut]").forEach((b) => { b.onclick = () => qrOkut(); });
+}
+
+async function qrOkut() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    return bildirim("Bu tarayıcı kamerayı açamıyor. QR'ı telefonun kamera uygulamasıyla okutabilirsin.");
+  }
+  modalAc(`
+    <h2>QR okut</h2>
+    <div class="tarayici"><video playsinline muted autoplay></video><div class="tarayici-cerceve"></div></div>
+    <p class="kucuk orta" data-durum>Kamera açılıyor…</p>
+    <button class="btn ince" data-vazgec>Vazgeç</button>`);
+  const $video = $modal.querySelector("video");
+  const $durum = $modal.querySelector("[data-durum]");
+  let akis = null;
+  let bitti = false;
+  const dur = () => { bitti = true; akis?.getTracks().forEach((t) => t.stop()); };
+  $modal.querySelector("[data-vazgec]").onclick = () => { dur(); modalKapat(); };
+  try {
+    akis = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+  } catch (e) {
+    if (!$video.isConnected) return;
+    $durum.textContent = e?.name === "NotAllowedError"
+      ? "Kamera izni verilmedi. Chrome'da adres çubuğundaki simgeden kamera iznini açıp yeniden deneyebilirsin."
+      : e?.name === "NotFoundError" ? "Bu telefonda kamera bulunamadı." : "Kamera açılamadı. Telefonun kamera uygulamasıyla okutmayı deneyebilirsin.";
+    return;
+  }
+  if (!$video.isConnected) return dur(); // bu arada pencere kapandıysa
+  $video.srcObject = akis;
+  try { await $video.play(); } catch { /* autoplay zaten oynatır */ }
+  let coz;
+  try { coz = await qrCozucu(); } catch {
+    dur();
+    $durum.textContent = "QR okuyucu yüklenemedi. İnterneti kontrol edip yeniden deneyebilirsin.";
+    return;
+  }
+  $durum.textContent = "Yöneticinin ekranındaki QR'ı çerçevenin içine getir.";
+  let sonYabanci = "";
+  const tara = async () => {
+    if (bitti) return;
+    if (!$video.isConnected) return dur(); // pencere kapandı ya da sayfa değişti: kamerayı kapat
+    let metin = null;
+    try { if ($video.readyState >= 2) metin = await coz($video); } catch { /* sonraki karede tekrar dene */ }
+    if (bitti) return;
+    if (metin) {
+      const yol = tabelaQRYolu(metin);
+      if (yol) {
+        dur();
+        navigator.vibrate?.(60);
+        modalKapat();
+        return git(yol);
+      }
+      if (metin !== sonYabanci) {
+        sonYabanci = metin;
+        $durum.textContent = "Bu QR bir Tabela masasına ait değil. Yöneticinin ekranındaki QR'ı okutabilirsin.";
+      }
+    }
+    setTimeout(tara, 150);
+  };
+  tara();
+}
+
 // ---------- yönlendirme ----------
 function yonlendir() {
   if (!acilisBitti) return; // açılış ekranı duruyor
@@ -175,6 +319,7 @@ const ikon = {
   cikis: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   ayar: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
   davet: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5M19 8v6M16 11h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+  qr: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
   indir: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 };
 
@@ -199,12 +344,13 @@ function yanMenuAc() {
       ${kullanici ? `
         <a href="#/" data-kapat>${ikon.ev} Ana sayfa</a>
         <a href="#/yeni" data-kapat>${ikon.arti} Tabela aç</a>
+        <button data-qr-okut>${ikon.qr} QR okut</button>
         <a href="#/gecmis" data-kapat>${ikon.gecmis} Geçmiş maçlarım</a>
         <button data-davet>${ikon.davet} Arkadaşını davet et</button>
         <button data-ayarlar>${ikon.ayar} Ayarlar</button>
         ${kurulumOlayi ? `<button data-kur>${ikon.indir} Ana ekrana ekle</button>` : ""}
-        <button data-cikis>${ikon.cikis} Çıkış yap</button>` : girisButonu()}
-      <p class="kucuk yanmenu-alt">Masaya katılmak için yöneticinin ekranındaki QR'ı telefonunun kamerasıyla okut.</p>
+        <button data-cikis>${ikon.cikis} Çıkış yap</button>` : `${girisButonu()}<button data-qr-okut>${ikon.qr} QR okut</button>`}
+      <p class="kucuk yanmenu-alt">Masaya katılmak için yöneticinin ekranındaki QR'ı QR okut düğmesiyle ya da telefonun kamerasıyla okutabilirsin.</p>
     </div>`;
   $m.hidden = false;
   requestAnimationFrame(() => $m.classList.add("acik"));
@@ -213,6 +359,7 @@ function yanMenuAc() {
   $m.querySelector("[data-kur]")?.addEventListener("click", () => { yanMenuKapat(); kurulumGoster(); });
   $m.querySelector("[data-ayarlar]")?.addEventListener("click", () => { yanMenuKapat(); ayarlarAc(); });
   $m.querySelector("[data-davet]")?.addEventListener("click", () => { yanMenuKapat(); arkadasDavet(); });
+  $m.querySelector("[data-qr-okut]")?.addEventListener("click", () => { yanMenuKapat(); qrOkut(); });
   girisBagla($m);
 }
 // Arkadaşını davet et: telefonun paylaş penceresiyle uygulamanın adresini gönderir.
@@ -257,11 +404,13 @@ async function anaEkran() {
         .map((b) => `<div class="ist-kart"><span>${b}</span><strong>…</strong></div>`).join("")}
     </section>
     <div class="noktalar" id="ist-noktalar" aria-hidden="true"></div>
+    <button class="btn qr-okut-btn" data-qr-okut>${ikon.qr} QR okut, masaya katıl</button>
     <h2 class="ana-baslik">Tabela aç</h2>
     ${oyunListesi()}
     ${kurulumOlayi ? `<button class="btn ince" data-kur>Ana ekrana ekle</button>` : ""}
     <div class="banner-yeri" data-reklam="ana"></div>`);
   $app.querySelector("[data-kur]")?.addEventListener("click", kurulumGoster);
+  qrDugmeleriBagla();
   oyunListesiBagla();
   try {
     const maclar = await benimMaclarim();
@@ -370,10 +519,12 @@ function girisEkrani() {
       </ul>
       <div class="giris-alt">
         ${girisButonu("Google ile devam et")}
+        <button class="btn ince" data-qr-okut>${ikon.qr} QR okut, masaya katıl</button>
         <p class="giris-not">Bir kez giriş yapman yeter, bu telefonda oturumun açık kalır.</p>
       </div>
     </section>`);
   girisBagla();
+  qrDugmeleriBagla();
 }
 
 // ---------- 2. Oyun seç ----------
@@ -666,13 +817,14 @@ function lobiYonetici(tid, durum) {
 function qrDongusu(tid, durum) {
   let onceki = null;
   let dur = false;
+  let fark = 0;
   const yenile = async () => {
     // Oyun başlayınca ya da yöneticilik devredilince QR yenilemesi durur
     if (durum.table?.status !== "lobby" || durum.table?.adminUid !== kullanici?.uid) { dur = true; clearInterval(iv); return; }
     const key = rastgele(12);
     try {
       await setDoc(doc(db, "tables", tid, "private", "join"), {
-        key, prevKey: onceki, expiresAt: Timestamp.fromMillis(Date.now() + QR_GECERLILIK_MS),
+        key, prevKey: onceki, expiresAt: Timestamp.fromMillis(Date.now() + fark + QR_GECERLILIK_MS),
       });
     } catch (e) { bildirim(hataYaz(e)); return; }
     if (dur) return;
@@ -684,9 +836,16 @@ function qrDongusu(tid, durum) {
     const $qr = document.getElementById("qr");
     if ($qr) $qr.innerHTML = qr.createSvgTag({ cellSize: 8, margin: 16, scalable: true, alt: "Masaya katılma QR kodu" });
   };
-  const iv = setInterval(yenile, QR_YENILEME_MS);
-  yenile();
+  let iv = null;
   temizlik.push(() => { dur = true; clearInterval(iv); });
+  // önce telefon saati ile sunucu saati arasındaki farkı öğren, sonra ilk QR'ı yaz
+  sunucuFarki().then((f) => {
+    if (dur) return;
+    fark = f;
+    if (Math.abs(f) >= 30_000) bildirim(`Telefonunun saati ${farkYaz(f)} ${f > 0 ? "geri" : "ileri"} görünüyor. Tabela bunu hesaba katıyor, QR yine çalışır.`);
+    iv = setInterval(yenile, QR_YENILEME_MS);
+    yenile();
+  });
 }
 
 async function baslat(tid, durum) {
@@ -792,7 +951,7 @@ function canliTabela(tid, durum, yonetici) {
 // Tavla: tek ekran. Ortada tahta, başında ve sonunda birer oyuncu kutusu, yanlarında artı eksi.
 // Her artı bir el kazanıldı demek (mars için iki kez basılır), eksi o oyuncunun son elini geri alır.
 function tavlaTahtasi() {
-  return `<img class="tavla-tahta" src="img/tavla.webp?v=21r" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
+  return `<img class="tavla-tahta" src="img/tavla.webp?v=22r" alt="Tavla tahtası" width="720" height="764" decoding="async">`;
 }
 
 function tavlaEkrani(tid, durum, yonetici) {
@@ -1228,10 +1387,11 @@ function yerDevretSec(tid, durum) {
 
 async function devirQR(tid, durum, p) {
   const key = rastgele(16);
+  const fark = await sunucuFarki();
   try {
     await setDoc(doc(db, "tables", tid, "devir", key), {
       koltuk: p.id, kimden: oturan(p), kimdenAd: p.name, olusturan: kullanici.uid,
-      expiresAt: Timestamp.fromMillis(Date.now() + DEVIR_GECERLILIK_MS),
+      expiresAt: Timestamp.fromMillis(Date.now() + fark + DEVIR_GECERLILIK_MS),
     });
   } catch (e) { return bildirim(hataYaz(e)); }
   const url = `${location.origin}${location.pathname}#/d/${tid}/${key}`;
@@ -1284,7 +1444,7 @@ async function devralEkrani(tid, key) {
     if (!ts.exists()) return hata("Bu masa bulunamadı.");
     const t = ts.data();
     if (t.status !== "active") return hata("Bu oyun artık sürmüyor.");
-    if (!ds.exists() || ms(ds.data().expiresAt) < Date.now()) return hata("Bu QR kullanılmış ya da süresi dolmuş. Yerini devreden kişiden yeni QR isteyebilirsin.");
+    if (!ds.exists() || ms(ds.data().expiresAt) < Date.now() + (await sunucuFarki())) return hata("Bu QR kullanılmış ya da süresi dolmuş. Yerini devreden kişiden yeni QR isteyebilirsin.");
     const d = ds.data();
     const oyuncular = ps.docs.map((x) => ({ id: x.id, ...x.data() }));
     if (oyuncular.some((p) => oturan(p) === kullanici.uid)) return masayaGit(); // zaten masada
@@ -1535,9 +1695,11 @@ async function katilEkrani(tid, key) {
     ekran(`
       <section class="kart orta">
         <h1>Katılamadın</h1>
-        <p>${e?.code === "permission-denied" ? "QR'ın süresi dolmuş olabilir. Yöneticinin ekranındaki güncel QR'ı yeniden okut." : esc(hataYaz(e))}</p>
-        <a class="btn" href="#/">Ana sayfa</a>
+        <p>${e?.code === "permission-denied" ? "QR'ın süresi dolmuş ya da QR yenilenmiş olabilir. Yöneticinin ekranındaki güncel QR'ı yeniden okutabilirsin." : esc(hataYaz(e))}</p>
+        <button class="btn ana" data-qr-okut>${ikon.qr} QR'ı yeniden okut</button>
+        <a class="btn ince" href="#/">Ana sayfa</a>
       </section>`);
+    qrDugmeleriBagla();
   }
 }
 

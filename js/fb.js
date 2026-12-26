@@ -5,14 +5,14 @@ import {
   onAuthStateChanged, signOut,
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
-  getFirestore, doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
+  getFirestore, doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, getDocFromServer,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import { firebaseConfig, ayarEksik } from "./firebase-config.js?v=21r";
+import { firebaseConfig, ayarEksik } from "./firebase-config.js?v=22r";
 
 export { ayarEksik };
 export {
-  doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
+  doc, collection, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, getDocFromServer,
   onSnapshot, query, where, orderBy, serverTimestamp, writeBatch, arrayUnion, Timestamp,
 };
 
